@@ -46,3 +46,9 @@ El propietario confirmó la finalización de TRAFFIC-CLI-018 y el Hub registra e
 ## Checkpoint 6 · Host Win32 compilado
 
 Se compiló únicamente `tests/external_loader/isolated_host.cpp`, con MSVC x86 de Visual Studio 2022 Build Tools, `/std:c++17 /W4 /WX /permissive- /EHsc /MD /O2 /DNDEBUG`. Compilación y enlace: salida 0. Dumpbin confirmó PE32 i386 y la importación de `Sleep`. SHA-256 del host aislado: `6d7817a3424ab546f21e7f00d99d7745e8a26da9283cdebbc5289c5069414e90`. Se conservan los binarios de UAL y Core del checkpoint anterior. Aún no se ejecutaron los controles.
+
+## Checkpoint 7 · Control negativo ejecutado
+
+`LoadPlugins=0`, con el ASI Release físicamente presente en `scripts`. Tres procesos Win32 nuevos: **3/3 salidas 0**, sin stderr ni timeout (210, 86 y 72 ms incluyendo arranque/salida). En cada run el host comprobó que Core no estaba mapeado antes ni después de `Sleep`. El log de UAL identificó `10.1.0 (3444a8a), Win32`, el disparo único en `.text`, la salida de la fase de carga y ningún arranque reportado bajo loader lock ni carga de Core.
+
+Handles antes de cargar: 67–68; después de armar: 138–140; tras disparar: 139–141. Memoria privada tras disparar: 2.973.696–3.006.464 bytes. Los hashes del host, loader, ASI e INI quedaron iguales en cada ejecución. El único archivo generado fue el log previsto del loader. Siguiente: repetir con `LoadPlugins=1`.
