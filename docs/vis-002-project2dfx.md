@@ -4,7 +4,15 @@
 
 This is a read-only source investigation for [VIS-002](https://github.com/castrorios98/vanilla-core-plus/issues/7), linked to [VIS-001](https://github.com/castrorios98/vanilla-core-plus/issues/2), based on Project2DFX commit [`0d16c6bb155f4a5fee55f9e82d03c9f343db2324`](https://github.com/ThirteenAG/III.VC.SA.IV.Project2DFX/tree/0d16c6bb155f4a5fee55f9e82d03c9f343db2324). It changes no game code, memory, alpha values, mods, or user settings.
 
-The Hub records that, as of 2026-12-01, the owner's installation has no traffic mods, including Real Traffic Fix. That does not establish whether Project2DFX (`SALodLights.asi`) or other graphics/LOD/streaming plugins are installed. No local installation inventory, matching screenshots, or in-game captures were available, so no cause is attributed to Vanilla Core Plus or any other mod.
+## Owner-reported installation and symptom
+
+The owner reports `SALodLights.asi` and its adjacent `SALodLights.cfg` are installed; the ASI file date is 2026-11-14, but its exact version is unknown. The reported current `LIGHTS.DistantTraffic` value is `2` (Vehicles). Other reported settings are `DISTANCE.ViewDistance=1000`, `DrawDistance=2.5`, `DetailDistance=2`, `ShadowDistance=4.0`, `LIGHTS.DistantLights=1`, `DistantLightShadows=1`, `Searchlights=1`, and `LightSize=1`.
+
+The reported scene is a commercial area of Los Santos near The Well Stacked Pizza Co. and Reece's Hair Facial Studio, at in-game times 04:54 and 05:15. The player was riding a BMX in third person at 1920x1080 and 30 FPS; FOV and fog are unconfirmed, with no visible rain. The reported symptom is distant vehicles that look blurry, semi-transparent, and nearly invisible while buildings, streets, traffic lights, and streetlights remain visible. Reproducibility is not yet established.
+
+The owner reports Open Limit Adjuster, MixSets, Proper Streaming, Framerate Vigilante, SilentPatch, and ModLoader are also installed, without confirmed versions or active states. No traffic mods, Proper Shaders, SkyGfx, VehFuncs, ImVehFt, or large vehicle packs are reported. This inventory does not establish that any listed mod causes the symptom; keep all of them and their settings unchanged during the first test.
+
+The owner has two original images, `Captura de pantalla (62).webp` (04:54) and `(63).webp` (05:15), with the vehicles marked in blue, and reports they were visually reviewed previously. The image files are not included in this repository or available for independent inspection here. No in-game A/B has been run, and no cause is attributed to Vanilla Core Plus or another mod.
 
 ## Verified Project2DFX behavior
 
@@ -13,6 +21,7 @@ The Hub records that, as of 2026-12-01, the owner's installation has no traffic 
 - With the setting above zero, `source/SALodLights/dllmain.cpp` calls `UpdateDistantCarImpostors` and `RenderDistantCarImpostors`. `source/SALodLights/DistantCars.ixx` builds a separate `DistantTraffic::Simulation` from loaded vehicle path nodes and lane links, then renders those distant impostors. They are not evidence that native, nearby GTA traffic was extended or changed.
 - The distant render code gathers the real vehicle pool and multiplies each impostor's fade by `realCars.Fade(...)`; it also fades by distance and camera FOV. This is a deliberate handoff near actual cars, not a global transparency setting.
 - The same settings schema separates `DISTANCE.ViewDistance` (extra far clip/fog reach), `DISTANCE.DrawDistance` (objects and LODs), and `DISTANCE.DetailDistance` (small objects/vegetation). `ReadSettings` caps these when Open Limit Adjuster is absent. Rain and fog also reduce the distant simulation's density. These variables must not be changed during the first traffic A/B test.
+- The distant-traffic simulation reduces its density by 35% when the in-game hour is 5 or earlier; fog can reduce density further. This changes how many distant proxies are simulated, not the separate distance/FOV/real-car fade applied to their rendered appearance. It is a relevant source behavior for the reported times, not proof of the symptom's cause.
 
 Pinned source references:
 
@@ -23,15 +32,15 @@ Pinned source references:
 
 ## Reversible visual A/B protocol
 
-Do not install or remove mods. First record whether `SALodLights.asi` is present, its version, the adjacent `.cfg` value for `LIGHTS.DistantTraffic`, and the active graphics/LOD/streaming plugins. Keep all other files and settings unchanged.
+Do not install or remove mods. The owner-reported baseline is `LIGHTS.DistantTraffic=2`; confirm it in the installed `.cfg` before testing. Keep all other files, settings, and mods unchanged.
 
-1. Use the same save and fixed camera position/FOV for both captures. Record the location, in-game time, weather/fog, resolution, frame-rate cap, Project2DFX version, and current setting. Capture at least three repeats of the reported distant-vehicle scene at the existing configuration.
-2. If the existing value is `2`, back up the `.cfg`, change only `LIGHTS.DistantTraffic` from `2` to `1`, fully restart the game, and repeat the same captures. This compares vehicles against lights-only while leaving Project2DFX installed. Restore the exact original value and verify it after the test.
-3. If the existing value is `1`, Project2DFX's distant vehicle models are already disabled by that setting; do not change unrelated distance/fog/streaming values. If it is `0`, its distant-traffic feature is currently off. A `2`-versus-`1` positive-control test is optional and should be done only with the owner's approval because it deliberately enables distant vehicles.
-4. Compare silhouettes and motion separately from head/tail lights, and note pop-in, fade near real vehicles, and scene-to-scene repeatability. Do not infer native traffic behavior from distant impostors alone.
+1. Treat the two original screenshots as condition A only if they were captured with the reported current value `2`. Otherwise, first capture A with the current configuration. Use the same save, two locations, third-person BMX view, camera direction, and FOV for both conditions. Record actual in-game time, weather/fog, resolution, frame-rate cap, and Project2DFX version; try to match 04:54 and 05:15. Capture three repeats per scene if practical.
+2. Back up `SALodLights.cfg`. For condition B, change only `LIGHTS.DistantTraffic` from `2` to `1` (Lights); keep `DistantLights=1`, `DistantLightShadows=1`, all distance values, and every other mod/configuration unchanged. Apply the change as supported by the installed version, then recapture the same scenes. This removes Project2DFX's distant vehicle models while keeping its distant-light mode enabled.
+3. Restore the exact original `.cfg` after B and verify `LIGHTS.DistantTraffic=2`. If time, weather, camera, or location differs materially, record the difference rather than treating the pair as fully matched.
+4. Compare vehicle silhouettes and motion separately from head/tail lights, and note pop-in, fade near real vehicles, and repeatability. If the faint vehicle bodies disappear at `1` while lights remain, that supports Project2DFX distant impostors contributing in that scene; if they remain, it weakens that explanation but does not identify an alternative. Do not infer native traffic behavior from distant impostors alone.
 
 If vehicles disappear at `1` while lights remain, the result is consistent with Project2DFX distant vehicle impostors contributing in that scene; it is not proof of a broader incompatibility. If the symptom remains, this source path is not supported as its explanation; inspect the recorded active graphics/LOD/streaming mods, native LOD/streaming, and weather/fog without changing multiple variables at once.
 
 ## Blockers and next step
 
-The source behavior and a reversible test are established, but the owner's Project2DFX presence/version/configuration, symptom location, matched captures, and repeatability are unknown. No in-game A/B has been run. Read-only runtime instrumentation remains deferred: BOOT-001 has no approved GTA fingerprint, and this work adds no hooks or memory reads. See [PERF-001](https://github.com/castrorios98/vanilla-core-plus/issues/4) for the separate performance baseline; no performance claim is made here.
+Project2DFX presence, the reported current setting, other installed mods, scene, and two capture times are now owner-reported. The exact plugin version, original image files, controlled repeatability, and A/B results remain unavailable; the owner has not changed any settings and no in-game test has been run. Read-only runtime instrumentation remains deferred: BOOT-001 has no approved GTA fingerprint, and this work adds no hooks or memory reads. See [PERF-001](https://github.com/castrorios98/vanilla-core-plus/issues/4) for the separate performance baseline; no performance claim is made here.
