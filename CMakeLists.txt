@@ -87,11 +87,12 @@ if(BUILD_TESTING AND WIN32)
     vcp_enable_warnings(vcp_tick_client_a)
     vcp_enable_warnings(vcp_tick_client_b)
     add_executable(vcp_interop_host tests/interop/host.cpp)
-    target_link_libraries(vcp_interop_host PRIVATE vcp_core)
+    target_link_libraries(vcp_interop_host PRIVATE vcp_core Threads::Threads)
     vcp_enable_warnings(vcp_interop_host)
     add_dependencies(vcp_interop_host vcp_tick_client_a vcp_tick_client_b)
     add_test(NAME vcp_interop_host COMMAND vcp_interop_host
         "$<TARGET_FILE:vcp_tick_client_a>" "$<TARGET_FILE:vcp_tick_client_b>")
+    set_tests_properties(vcp_interop_host PROPERTIES TIMEOUT 60)
 endif()
 
 if(BUILD_TESTING)

@@ -15,3 +15,9 @@ El job Linux portable fija `CMAKE_BUILD_TYPE=Release`. Los cuatro jobs pasan `--
 Se extrajo el algoritmo de lectura acotada a un encabezado interno para ejercitarlo con un lector inyectado. El adaptador Win32 conserva apertura de solo lectura, RAII, tope de 32 MiB, bloques de 64 KiB y verificación de EOF y tamaño final. La API y el DllMain no cambian. Se probaron tamaño ausente, cero, límite y límite+1, asignación fallida, fallo tras el primer bloque, EOF temprano, recuento imposible, fallo/bytes en EOF y tamaño final cambiado o indisponible. Los casos previos con archivos reales se conservaron.
 
 Una DLL de pruebas separada compila el mismo punto de entrada con un inspector que falla en la primera llamada y tendría éxito si se lo reintentara. Ocho inicializadores y la repetición mantienen InspectionFailed y su diagnóstico. El ASI distribuible conserva el inspector real y no incluye esa inyección. Se revisó el diff. MSVC Win32 Release con un job y CTest dirigido pasaron ambos grupos (2/2, salida 0). Siguiente: guardas de hilo y recuperación de clientes.
+
+## Checkpoint 3 · Rechazo desde otro hilo y recuperación
+
+En ambos órdenes de carga, una DLL intenta registrarse desde otro hilo. Debe ser rechazada sin ocupar un slot ni alterar el contador; el registro posterior desde el hilo propietario debe funcionar. Tras registrar ambos clientes, se prueba un detach desde otro hilo: el token sigue vigente y ambos reciben el siguiente tick. El hilo propietario realiza el detach correcto, comprueba la ausencia de callbacks después de descargar, vuelve a cargar el cliente y completa el cierre. Las operaciones se sincronizan mediante join en el host sintético. Se añadieron dependencia explícita de Threads y timeout CTest de 60 s. No se modifican el ABI ni el broker.
+
+Se revisó el diff. Win32 Release, build serial y `vcp_interop_host` pasaron (1/1, salida 0). Siguiente: recursos y ciclos de carga/descarga.
