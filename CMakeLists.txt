@@ -57,3 +57,14 @@ if(BUILD_TESTING)
     target_link_libraries(vcp_tick_tests PRIVATE vcp_core)
     add_test(NAME vcp_tick_tests COMMAND vcp_tick_tests)
 endif()
+
+# Synthetic DLL host only; never loaded into GTA.
+if(BUILD_TESTING AND WIN32)
+    add_library(vcp_tick_client_a SHARED tests/interop/client.cpp tests/interop/client.def)
+    add_library(vcp_tick_client_b SHARED tests/interop/client.cpp tests/interop/client.def)
+    add_executable(vcp_interop_host tests/interop/host.cpp)
+    target_link_libraries(vcp_interop_host PRIVATE vcp_core)
+    add_dependencies(vcp_interop_host vcp_tick_client_a vcp_tick_client_b)
+    add_test(NAME vcp_interop_host COMMAND vcp_interop_host
+        "$<TARGET_FILE:vcp_tick_client_a>" "$<TARGET_FILE:vcp_tick_client_b>")
+endif()

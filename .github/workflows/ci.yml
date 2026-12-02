@@ -2,7 +2,7 @@ name: Vanilla Core Plus CI
 
 on:
   push:
-    branches: [main, core-001, core-002]
+    branches: [main, core-001, core-002, 'chatgpt/interop-*']
   pull_request:
     branches: [main]
 
