@@ -42,3 +42,7 @@ Bloqueo actual: TASKS registra TRAFFIC-CLI-018 **en curso con el turno local res
 ## Checkpoint 5 · Reanudación y reserva
 
 El propietario confirmó la finalización de TRAFFIC-CLI-018 y el Hub registra el turno liberado. El checkout y la rama remota coincidían con `35a91c9b4613d2c614490b890643eb98a8117be2`; se retomaron los escenarios existentes. Se verificó de nuevo el SHA-256 del ZIP y de ambas copias de la DLL y del ASI Release. No se detectaron procesos de compilación en el sondeo local. Se reserva el turno para el host aislado; no se recompilarán Core ni UAL. Siguiente: compilar el host en Win32, comprobar su identidad y ejecutar primero el control negativo.
+
+## Checkpoint 6 · Host Win32 compilado
+
+Se compiló únicamente `tests/external_loader/isolated_host.cpp`, con MSVC x86 de Visual Studio 2022 Build Tools, `/std:c++17 /W4 /WX /permissive- /EHsc /MD /O2 /DNDEBUG`. Compilación y enlace: salida 0. Dumpbin confirmó PE32 i386 y la importación de `Sleep`. SHA-256 del host aislado: `6d7817a3424ab546f21e7f00d99d7745e8a26da9283cdebbc5289c5069414e90`. Se conservan los binarios de UAL y Core del checkpoint anterior. Aún no se ejecutaron los controles.
