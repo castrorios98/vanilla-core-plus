@@ -10,3 +10,7 @@
 - Pruebas de Core ejecutadas en este checkpoint: ninguna. Próximo paso: obtener y verificar el checkout exacto, revisar su configuración de compilación y ejecutar las pruebas existentes fuera de GTA.
 
 Alcance: diagnóstico y documentación. Estado pre-GTA: **no aprobado**.
+
+## Checkpoint 2 · Error TLS en Git directo
+
+Con el permiso de red concedido, el primer intento de `git clone` terminó con código 128 y `schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS (0x8009030e)`. La carpeta de trabajo se creó, pero no se obtuvo un checkout ni se ejecutaron pruebas. Próximo paso: reintentar Git HTTPS con su backend OpenSSL para esta operación y verificación de certificados activa.
