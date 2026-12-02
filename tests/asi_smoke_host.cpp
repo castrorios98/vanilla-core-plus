@@ -25,13 +25,8 @@ Function loadExport(HMODULE module, const char* name) noexcept {
 
 } // namespace
 
-int wmain(int argc, wchar_t** argv) {
-    if (argc != 2) {
-        std::cerr << "Expected the ASI module path.\n";
-        return 1;
-    }
-
-    const auto module = LoadLibraryW(argv[1]);
+int cycle(const wchar_t* path) {
+    const auto module = LoadLibraryW(path);
     if (module == nullptr) {
         std::cerr << "LoadLibraryW failed: " << GetLastError() << '\n';
         return 2;
@@ -79,6 +74,28 @@ int wmain(int argc, wchar_t** argv) {
         return 6;
     }
 
-    FreeLibrary(module);
+    char shortLog[4]={'X','X','X','X'};
+    if(get_log(nullptr,0)!=0 || get_log(shortLog,0)!=0 || shortLog[0]!='X' ||
+       get_log(shortLog,4)!=3 || shortLog[3]!='\0'){
+        FreeLibrary(module);return 7;
+    }
+    initialize();
+    if(get_status()!=unrecognized || get_log(log_message,sizeof(log_message))!=message_length){
+        FreeLibrary(module);return 8;
+    }
+    if(!FreeLibrary(module))return 9;
+    return 0;
+}
+
+int wmain(int argc,wchar_t** argv){
+    if(argc!=2)return 1;
+    DWORD before=0,after=0;
+    if(const int warm=cycle(argv[1]))return warm;
+    if(!GetProcessHandleCount(GetCurrentProcess(),&before))return 10;
+    for(int i=0;i<20;++i){
+        if(const int result=cycle(argv[1]))return result;
+    }
+    if(!GetProcessHandleCount(GetCurrentProcess(),&after))return 11;
+    std::cout<<"20 load/init/unload cycles after warmup; handles before="<<before<<", after="<<after<<'\n';
     return 0;
 }

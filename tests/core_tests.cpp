@@ -193,6 +193,10 @@ void testPatchRegistry() {
     CHECK(registry.reserve(0x4000, 1, "valid-id", nulOwner) ==
           vcp::ClaimResult::Invalid);
     CHECK(registry.size() == 3);
+    CHECK(registry.reserve(0x0ff8,12,"overlap-left","test")==vcp::ClaimResult::Conflict);
+    CHECK(registry.reserve(0x100c,8,"overlap-right","test")==vcp::ClaimResult::Conflict);
+    CHECK(registry.reserve(0x1000,16,"visibility.lod","different-owner")==vcp::ClaimResult::Conflict);
+    CHECK(registry.size()==3);
 
     vcp::PatchRegistry full;
     for (std::size_t index = 0; index < vcp::PatchRegistry::kCapacity; ++index) {
@@ -265,9 +269,13 @@ void testFrameTimeWindow() {
     CHECK(window.capacity() == 300);
     CHECK(window.record(1000.0 / 30.0));
     CHECK(window.snapshot().over_33_333_ms == 0);
+    CHECK(window.record(std::nextafter(1000.0/30.0,0.0)));
+    CHECK(window.record(std::nextafter(1000.0/30.0,std::numeric_limits<double>::infinity())));
+    CHECK(window.snapshot().over_33_333_ms==1);
+    CHECK(!window.record(std::numeric_limits<double>::quiet_NaN()));
     CHECK(!window.configure(29));
     CHECK(!window.configure(3601));
-    CHECK(window.snapshot().sample_count == 1);
+    CHECK(window.snapshot().sample_count == 3);
     CHECK(window.configure(30));
     CHECK(window.snapshot().sample_count == 0);
     for (int i=1; i<=35; ++i) CHECK(window.record(static_cast<double>(i)));
