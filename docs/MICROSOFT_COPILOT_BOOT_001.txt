@@ -1,0 +1,365 @@
+BOOT-001 — selected complete source files for offline audit
+Commit 8149dec94b693f2e37566a716bfa55137b8baabd
+Review independently from CORE-002. Not a full archive. No game assets or binaries.
+
+===== docs/boot-001.md / Git blob 6b840a4a9b7305f0b9d12418a0b48d497fc9c41f =====
+# BOOT-001 bootstrap and executable inspection
+
+## Initialization contract
+
+The ASI exports `InitializeASI` and does not call it from `DllMain`. The verified source contract is Ultimate ASI Loader **v10.1.0**, tag commit [`3444a8a9be09f1d7da2a215e5619849007bac18c`](https://github.com/ThirteenAG/Ultimate-ASI-Loader/tree/v10.1.0). Its plugin manager loads an ASI and invokes its `InitializeASI` export, the official plugin template documents the callback as outside the loader lock, and the normal startup path reaches that plugin manager. See [plugin loading](https://github.com/ThirteenAG/Ultimate-ASI-Loader/blob/v10.1.0/source/loader/plugins/plugins.cpp), [the callback example](https://github.com/ThirteenAG/Ultimate-ASI-Loader/blob/v10.1.0/source/plugins/PluginTemplate/PluginTemplate.cpp), and [startup](https://github.com/ThirteenAG/Ultimate-ASI-Loader/blob/v10.1.0/source/loader/startup/startup.cpp). The Windows smoke test calls the export from a normal test-process thread after `LoadLibraryW` returns.
+
+Mod Loader is not treated as an ASI bootstrapper. At source revision [`c44a5bdbf2e56223ca0023f25d4d2d1d996ec9b5`](https://github.com/thelink2012/modloader/tree/c44a5bdbf2e56223ca0023f25d4d2d1d996ec9b5), its `DllMain` calls `Loader::Patch`; its `WinMain` hook later calls `Loader::Startup`. The source has no `InitializeASI` callback, and its own setup requires Ultimate ASI Loader. This branch therefore has no fallback initialization from another loader's `DllMain`. Only the UAL v10.1.0 source contract is verified; the loader binary was not installed or exercised in-game.
+
+## Inspection behavior
+
+- `InitializeASI` runs at most once even if called concurrently. `DllMain` only disables thread notifications. The callback stores one fixed-size diagnostic in the existing in-memory bounded log; `VcpGetBootstrapLog` copies it into a caller-provided bounded buffer. It writes no files.
+- The process executable path comes from `GetModuleFileNameW(nullptr, ...)`. The executable is opened read-only with sharing enabled, mapped read-only, and limited to 32 MiB and 1023 path characters.
+- The PE32 parser accepts only i386 images and validates DOS/NT signatures, `e_lfanew`, optional-header type and length, section count, image/header sizes, and the complete section table before reading fields. Range checks use subtraction before addition.
+- The fingerprint contains the PE timestamp, `SizeOfImage`, checksum, and SHA-256 of the entire on-disk executable. It identifies file contents only; it does not authenticate the loaded image or any in-memory patch-site bytes. No fingerprint is embedded or fabricated.
+- A structurally valid but not approved executable reports `UnrecognizedBuild`; file or PE inspection failures report `InspectionFailed`. There are currently no approved builds, so no game behavior is enabled.
+
+## Tests and limits
+
+Portable tests include SHA-256 known-answer vectors and synthetic PE32 fixtures for accepted headers, truncated input, invalid signatures, unsupported machines and optional headers, invalid section counts, and truncated section tables. Windows x86 CI additionally starts a short-lived host process, loads the built `.asi`, checks that loading did not initialize it, invokes the export concurrently, validates the read-only unknown-build result and bounded diagnostic, and unloads the module.
+
+At code commit [`3c563a161b95b60c2401acdab77ff4d168775346`](https://github.com/castrorios98/vanilla-core-plus/commit/3c563a161b95b60c2401acdab77ff4d168775346), [Actions run 46799819598](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46799819598) passed: Linux CTest 1/1 and Windows MSVC x86 CTest 2/2 (`vcp_asi_load_unload` and `vcp_core_tests`). This run covers the malformed/truncated PE boundary cases in the current code.
+
+These are API and source-contract checks, not an in-game test with an installed Ultimate ASI Loader or a genuine GTA executable. They do not prove compatibility with a specific released loader binary or game build. There is no process-memory access, hook, patch, thread creation by the ASI, or game initialization.
+
+## Rollback
+
+Remove only `VanillaCorePlus.asi` if a local smoke-test copy was installed. This change writes no game files, settings, or saves.
+
+
+===== src/asi_entry.cpp / Git blob 8537a20ac09cfd7527dcba5773ce9b609a3ddfde =====
+#include "vcp/bootstrap_status.hpp"
+#include "vcp/host_executable.hpp"
+#include "vcp/log_buffer.hpp"
+
+#include <Windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+namespace {
+
+std::atomic<vcp::BootstrapStatus> g_bootstrap_status{
+    vcp::BootstrapStatus::NotRun};
+vcp::BoundedLog g_bootstrap_log;
+
+} // namespace
+
+extern "C" __declspec(dllexport) void __cdecl InitializeASI() noexcept {
+    auto expected = vcp::BootstrapStatus::NotRun;
+    if (!g_bootstrap_status.compare_exchange_strong(
+            expected, vcp::BootstrapStatus::InProgress,
+            std::memory_order_acq_rel, std::memory_order_acquire)) {
+        return;
+    }
+
+    const auto inspection = vcp::inspectHostExecutable();
+    g_bootstrap_log.push(
+        inspection ? vcp::LogLevel::Info : vcp::LogLevel::Warning,
+        inspection
+            ? "Host executable identified; no approved build fingerprints configured."
+            : "Host executable inspection failed; features remain disabled.");
+    g_bootstrap_status.store(
+        inspection ? vcp::BootstrapStatus::UnrecognizedBuild
+                   : vcp::BootstrapStatus::InspectionFailed,
+        std::memory_order_release);
+}
+
+extern "C" __declspec(dllexport) std::uint32_t __cdecl
+VcpGetBootstrapStatus() noexcept {
+    return static_cast<std::uint32_t>(
+        g_bootstrap_status.load(std::memory_order_acquire));
+}
+
+extern "C" __declspec(dllexport) std::uint32_t __cdecl
+VcpGetBootstrapLog(char* output, std::uint32_t capacity) noexcept {
+    if (output == nullptr || capacity == 0) {
+        return 0;
+    }
+
+    const auto snapshot = g_bootstrap_log.snapshot();
+    if (snapshot.count == 0) {
+        output[0] = '\0';
+        return 0;
+    }
+
+    const auto& message = snapshot.entries[snapshot.count - 1].message;
+    std::size_t length = 0;
+    while (length < message.size() && message[length] != '\0') {
+        ++length;
+    }
+    const auto copied = (std::min)(length, static_cast<std::size_t>(capacity - 1));
+    if (copied != 0) {
+        std::memcpy(output, message.data(), copied);
+    }
+    output[copied] = '\0';
+    return static_cast<std::uint32_t>(copied);
+}
+
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        DisableThreadLibraryCalls(instance);
+    }
+    return TRUE;
+}
+
+
+===== include/vcp/bootstrap_status.hpp / Git blob 999a7cc8759245d4050e8da22aa00c58101ccecb =====
+#pragma once
+
+#include <cstdint>
+
+namespace vcp {
+
+enum class BootstrapStatus : std::uint32_t {
+    NotRun,
+    InProgress,
+    UnrecognizedBuild,
+    InspectionFailed,
+};
+
+} // namespace vcp
+
+
+===== include/vcp/host_executable.hpp / Git blob cc7572326aa22c8fc0e57c20b4dd7dca912adc85 =====
+#pragma once
+
+#include "vcp/pe_image.hpp"
+
+#include <cstdint>
+
+namespace vcp {
+
+enum class HostReadError : std::uint8_t {
+    None,
+    PathUnavailable,
+    FileOpenFailed,
+    InvalidFileSize,
+    MappingFailed,
+    InvalidPeImage,
+};
+
+struct HostInspection {
+    HostReadError error{HostReadError::PathUnavailable};
+    PeInspection pe{};
+
+    explicit operator bool() const noexcept {
+        return error == HostReadError::None;
+    }
+};
+
+HostInspection inspectHostExecutable() noexcept;
+
+} // namespace vcp
+
+
+===== src/host_executable_win32.cpp / Git blob 54778e4d1f1c83c0186f9f63969df3d1b316ea42 =====
+#include "vcp/host_executable.hpp"
+
+#include <Windows.h>
+
+#include <cstddef>
+#include <limits>
+#include <string_view>
+
+namespace vcp {
+namespace {
+
+constexpr std::size_t kMaximumExecutableBytes = 32U * 1024U * 1024U;
+constexpr DWORD kMaximumPathCharacters = 1024;
+
+class Handle final {
+public:
+    explicit Handle(HANDLE value) noexcept : value_(value) {}
+    ~Handle() {
+        if (value_ != INVALID_HANDLE_VALUE && value_ != nullptr) {
+            CloseHandle(value_);
+        }
+    }
+
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+
+    HANDLE get() const noexcept {
+        return value_;
+    }
+
+private:
+    HANDLE value_;
+};
+
+class View final {
+public:
+    explicit View(const void* value) noexcept : value_(value) {}
+    ~View() {
+        if (value_ != nullptr) {
+            UnmapViewOfFile(value_);
+        }
+    }
+
+    View(const View&) = delete;
+    View& operator=(const View&) = delete;
+
+    const void* get() const noexcept {
+        return value_;
+    }
+
+private:
+    const void* value_;
+};
+
+HostInspection failure(HostReadError error) noexcept {
+    HostInspection result;
+    result.error = error;
+    return result;
+}
+
+} // namespace
+
+HostInspection inspectHostExecutable() noexcept {
+    wchar_t path[kMaximumPathCharacters]{};
+    const auto path_length =
+        GetModuleFileNameW(nullptr, path, kMaximumPathCharacters);
+    if (path_length == 0 || path_length >= kMaximumPathCharacters) {
+        return failure(HostReadError::PathUnavailable);
+    }
+
+    Handle file(CreateFileW(path, GENERIC_READ,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (file.get() == INVALID_HANDLE_VALUE) {
+        return failure(HostReadError::FileOpenFailed);
+    }
+
+    LARGE_INTEGER file_size{};
+    if (!GetFileSizeEx(file.get(), &file_size) || file_size.QuadPart <= 0 ||
+        static_cast<unsigned long long>(file_size.QuadPart) >
+            static_cast<unsigned long long>(kMaximumExecutableBytes) ||
+        static_cast<unsigned long long>(file_size.QuadPart) >
+            static_cast<unsigned long long>(
+                (std::numeric_limits<std::size_t>::max)())) {
+        return failure(HostReadError::InvalidFileSize);
+    }
+
+    Handle mapping(CreateFileMappingW(file.get(), nullptr, PAGE_READONLY, 0, 0,
+                                      nullptr));
+    if (mapping.get() == nullptr) {
+        return failure(HostReadError::MappingFailed);
+    }
+    View view(MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, 0));
+    if (view.get() == nullptr) {
+        return failure(HostReadError::MappingFailed);
+    }
+
+    const auto image_size = static_cast<std::size_t>(file_size.QuadPart);
+    auto result = inspectPe32(std::string_view(
+        static_cast<const char*>(view.get()), image_size));
+    if (!result) {
+        HostInspection invalid;
+        invalid.error = HostReadError::InvalidPeImage;
+        invalid.pe = result;
+        return invalid;
+    }
+
+    HostInspection success;
+    success.error = HostReadError::None;
+    success.pe = result;
+    return success;
+}
+
+} // namespace vcp
+
+
+===== tests/asi_smoke_host.cpp / Git blob b5d7a97146f9b3cd7d11730cbe11df57200eaff0 =====
+#include "vcp/bootstrap_status.hpp"
+
+#include <Windows.h>
+
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <thread>
+
+namespace {
+
+using InitializeAsi = void(__cdecl*)();
+using GetBootstrapStatus = std::uint32_t(__cdecl*)();
+using GetBootstrapLog = std::uint32_t(__cdecl*)(char*, std::uint32_t);
+
+template <typename Function>
+Function loadExport(HMODULE module, const char* name) noexcept {
+    const auto address = GetProcAddress(module, name);
+    Function function{};
+    static_assert(sizeof(function) == sizeof(address),
+                  "Windows function pointers must have matching sizes.");
+    std::memcpy(&function, &address, sizeof(function));
+    return function;
+}
+
+} // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc != 2) {
+        std::cerr << "Expected the ASI module path.\n";
+        return 1;
+    }
+
+    const auto module = LoadLibraryW(argv[1]);
+    if (module == nullptr) {
+        std::cerr << "LoadLibraryW failed: " << GetLastError() << '\n';
+        return 2;
+    }
+
+    const auto initialize = loadExport<InitializeAsi>(module, "InitializeASI");
+    const auto get_status =
+        loadExport<GetBootstrapStatus>(module, "VcpGetBootstrapStatus");
+    const auto get_log = loadExport<GetBootstrapLog>(module, "VcpGetBootstrapLog");
+    if (initialize == nullptr || get_status == nullptr || get_log == nullptr) {
+        std::cerr << "Required ASI exports were not found.\n";
+        FreeLibrary(module);
+        return 3;
+    }
+
+    const auto not_run = static_cast<std::uint32_t>(vcp::BootstrapStatus::NotRun);
+    const auto unrecognized =
+        static_cast<std::uint32_t>(vcp::BootstrapStatus::UnrecognizedBuild);
+    char log_message[160]{};
+    if (get_status() != not_run || get_log(log_message, sizeof(log_message)) != 0) {
+        std::cerr << "ASI initialization ran during LoadLibrary.\n";
+        FreeLibrary(module);
+        return 4;
+    }
+
+    std::thread callers[8];
+    for (int index = 0; index < 8; ++index) {
+        callers[index] = std::thread(initialize);
+    }
+    for (auto& caller : callers) {
+        caller.join();
+    }
+
+    if (get_status() != unrecognized) {
+        std::cerr << "Host PE inspection did not produce the expected "
+                     "read-only unknown-build status.\n";
+        FreeLibrary(module);
+        return 5;
+    }
+    const auto message_length = get_log(log_message, sizeof(log_message));
+    if (message_length == 0 ||
+        std::strlen(log_message) != static_cast<std::size_t>(message_length)) {
+        std::cerr << "Bounded bootstrap log was not available.\n";
+        FreeLibrary(module);
+        return 6;
+    }
+
+    FreeLibrary(module);
+    return 0;
+}
