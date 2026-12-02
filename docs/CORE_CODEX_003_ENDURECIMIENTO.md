@@ -47,3 +47,18 @@ Se verificaron PE32 i386 y exactamente las tres exportaciones existentes (`Initi
 | Debug | `890ca8afb73a78c39928353190b7627acde6f2e7246d57882f32a44054e398be` |
 
 Turno local liberado. Siguiente: verificación de [Actions 46982576365](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46982576365) para el commit de código.
+
+## Checkpoint 6 · Actions y entrega
+
+[Actions 46982576365](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46982576365) completó los cuatro jobs sobre el commit de código `99bc376ec7ab151c21a8b80abed0af9a23f1a303`. Se leyó el log de cada job y se verificaron el SHA, los resultados y `--no-tests=error`.
+
+| Job | Resultado verificado |
+|---|---|
+| [Linux portable Release](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46982576365/job/143827449427) | 5/5 con `CMAKE_BUILD_TYPE=Release` |
+| [Linux ASan/UBSan](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46982576365/job/143827448433) | 5/5 |
+| [Win32 Release](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46982576365/job/143827449115) | 8/8 |
+| [Win32 Debug](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46982576365/job/143827448968) | 8/8 |
+
+Actions no publicó binarios. Los hashes anteriores corresponden a artefactos locales aislados. Los commits posteriores al commit probado documentan resultados y no cambian código ni pruebas. Las etapas se entregan para revisión. Para revertir este trabajo de desarrollo se puede volver al SHA base y desechar los builds locales aislados; no hay instalación ni datos de juego que retirar.
+
+Alcance validado: CI Release y advertencias, errores de E/S/size/asignación y bootstrap terminal, guardas de hilo y recuperación, y recursos de los hosts sintéticos en Release y Debug. Se mantienen las interfaces y la ejecución pasiva. No se activaron parches, fusionaron ramas ni accedió a GTA. Quedan pendientes un loader compatible fuera de GTA, auditoría independiente del nuevo candidato y las demás puertas aplicables del protocolo. Issue #8 sigue abierto. **NO APROBADO PARA INSTALAR EN GTA.**
