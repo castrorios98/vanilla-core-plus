@@ -64,3 +64,25 @@ El log reveló en los tres positivos un intento adicional de UAL de abrir `modlo
 La [configuración upstream fijada](https://github.com/ThirteenAG/Ultimate-ASI-Loader/blob/3444a8a9be09f1d7da2a215e5619849007bac18c/source/loader/core/loader.hpp#L43) predetermina `modloader\\modloader.asi` en la lista extra. Se añadió `LoadExtraPlugins=` únicamente al INI de prueba. No se alteraron el host, Core, UAL ni los controles del sistema. Un primer comando de repetición tuvo un error de sintaxis en el envoltorio PowerShell antes de lanzar ningún proceso; se corrigió el comando y se mantuvieron los mismos criterios.
 
 Tres negativos con la configuración corregida: **3/3**, salidas 0 y sin stderr ni timeout (125, 85 y 83 ms). Cada log confirmó UAL 10.1.0 Win32, un disparo por Sleep, finalización y ausencia de carga de Core, errores o plugin extra. Los hashes de entrada permanecieron iguales. Siguiente: positivo con el mismo INI y `LoadPlugins=1`.
+
+## Checkpoint 10 · Controles finales y liberación del turno
+
+El fixture corregido en `41389685e7803c4a5621469a5d9a11f7c34cd566` pasó **3/3 negativos y 3/3 positivos** en procesos frescos con UAL oficial Win32 v10.1.0 (`3444a8a`). Se usó Core Release de `99bc376ec7ab151c21a8b80abed0af9a23f1a303`. Los seis procesos salieron con código 0, sin stderr ni timeout. El positivo final tardó 92, 83 y 78 ms incluyendo arranque y salida. No se forzó una descarga en caliente: UAL queda fijado durante la vida del proceso.
+
+- Negativo, `LoadPlugins=0`: el ASI estaba disponible en `scripts`; no se mapeó antes ni después de Sleep.
+- Positivo, `LoadPlugins=1`: el ASI estaba ausente antes de Sleep. Después UAL lo mapeó desde la ruta esperada y las tres exportaciones estaban disponibles. El host nunca invocó InitializeASI y Core pasó a `UnrecognizedBuild` con el diagnóstico acotado esperado, que se conservó tras un segundo Sleep. UAL registró un único disparo desde `.text`, un arranque sin el marcador de loader lock y una carga del ASI, coherente con el filtro y el contrato de la fuente fijada. El estado y el log del plugin son evidencia de inicialización, no un recuento independiente de llamadas al callback ni una medida directa del lock de Windows.
+- Ningún intento de plugin extra ni error de carga en la serie final. El log `dinput8.log` fue el único archivo nuevo en cada escenario. Se cotejaron antes y después los hashes del host, DLL, ASI e INI. ZIP UAL `260cc5da8486c4857081bc311b87c582e811887d4da4090d2bf789cada7e54f5`; DLL `8ad504e4047ade8e7cd2915930b995830d944e3d4b5e80a70d630cfc990e2d4d`; Core Release `b223a0c109cd7232660f445fdd27f2e82e939e4027bbc68fb4f456c1fb386a13`; host `6d7817a3424ab546f21e7f00d99d7745e8a26da9283cdebbc5289c5069414e90`. La firma Authenticode sigue sin confianza de raíz local; no se cambió ninguna política.
+
+### Recursos del proceso sintético
+
+Rangos en la serie final, tres muestras por fila. Los tiempos y contadores corresponden al host con el loader y su log, no al juego ni a un perfil aislado de los costes de Core.
+
+| Escenario y punto | Handles | Privada, bytes | Working set, bytes | Pico de compromiso, bytes |
+|---|---:|---:|---:|---:|
+| Negativo tras Sleep | 140–141 | 2.998.272–3.006.464 | 9.351.168–9.388.032 | 2.998.272–3.006.464 |
+| Positivo tras Sleep | 146–151 | 3.170.304–3.284.992 | 10.059.776–10.227.712 | 3.272.704–3.289.088 |
+| Positivo tras segundo Sleep | 145–151 | 3.203.072–3.317.760 | 10.096.640–10.260.480 | 3.272.704–3.321.856 |
+
+Handles tras el segundo Sleep por proceso: 151→151, 146→145 y 146→145. La memoria privada subió 32.768 bytes en ese intervalo en los tres positivos. Son observaciones del proceso completo; la muestra no permite atribuir la diferencia ni concluir ausencia de fugas. La prueba valida este proxy y este ASI Release en el escenario sintético; no cubre otros proxies, mods reales, rendimiento en GTA ni un ciclo de descarga en caliente de UAL.
+
+El único ajuste desde la reanudación, aparte del informe, fue `LoadExtraPlugins=` en el fixture. Se libera el turno. No se modificó código funcional, se activaron parches de Core, se fusionaron ramas ni se accedió a GTA. La auditoría independiente y las demás puertas pre-GTA siguen pendientes. **NO APROBADO PARA INSTALAR EN GTA.**
