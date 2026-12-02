@@ -21,3 +21,9 @@ Una DLL de pruebas separada compila el mismo punto de entrada con un inspector q
 En ambos órdenes de carga, una DLL intenta registrarse desde otro hilo. Debe ser rechazada sin ocupar un slot ni alterar el contador; el registro posterior desde el hilo propietario debe funcionar. Tras registrar ambos clientes, se prueba un detach desde otro hilo: el token sigue vigente y ambos reciben el siguiente tick. El hilo propietario realiza el detach correcto, comprueba la ausencia de callbacks después de descargar, vuelve a cargar el cliente y completa el cierre. Las operaciones se sincronizan mediante join en el host sintético. Se añadieron dependencia explícita de Threads y timeout CTest de 60 s. No se modifican el ABI ni el broker.
 
 Se revisó el diff. Win32 Release, build serial y `vcp_interop_host` pasaron (1/1, salida 0). Siguiente: recursos y ciclos de carga/descarga.
+
+## Checkpoint 4 · Recursos, memoria y descarga
+
+El host calienta ambos módulos con 20 ciclos por módulo y luego mide tres ventanas de 20 ciclos por módulo (60 ciclos medidos por módulo). Cada ciclo comprueba el estado de inicialización y que la región de imagen desaparezca tras FreeLibrary, mediante VirtualQuery dentro del proceso de pruebas. Se mide handles, memoria privada, working set y pico de compromiso en puntos equivalentes, sin módulos cargados ni hilos de prueba activos. El criterio de regresión de handles usa el valor del propio proceso tras calentamiento; cada muestra posterior debe quedar como máximo en esa línea base. Los contadores de memoria son observaciones, sin un umbral global arbitrario; la desaparición del mapeo sí se exige en cada descarga.
+
+Win32 Release compiló en serie y el smoke dirigido pasó (1/1, salida 0): handles 71/71/71/71; memoria privada 1.196.032/1.212.416/1.212.416/1.212.416 bytes. Se revisó el diff. Siguiente: validar todas las pruebas sobre este commit en Win32 Release y Debug y contrastar la matriz Actions.

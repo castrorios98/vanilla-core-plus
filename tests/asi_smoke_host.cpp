@@ -1,7 +1,9 @@
 #include "vcp/bootstrap_status.hpp"
 
 #include <Windows.h>
+#include <psapi.h>
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -23,6 +25,29 @@ Function loadExport(HMODULE module, const char* name) noexcept {
     return function;
 }
 
+struct Resources {
+    DWORD handles = 0;
+    SIZE_T privateBytes = 0;
+    SIZE_T workingSetBytes = 0;
+    SIZE_T peakCommitBytes = 0;
+};
+
+bool measureResources(Resources& resources) noexcept {
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    memory.cb = sizeof(memory);
+    const auto process = GetCurrentProcess();
+    if (!GetProcessHandleCount(process, &resources.handles) ||
+        !K32GetProcessMemoryInfo(process,
+                                 reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),
+                                 memory.cb)) {
+        return false;
+    }
+    resources.privateBytes = memory.PrivateUsage;
+    resources.workingSetBytes = memory.WorkingSetSize;
+    resources.peakCommitBytes = memory.PeakPagefileUsage;
+    return true;
+}
+
 } // namespace
 
 int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
@@ -30,6 +55,13 @@ int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
     if (module == nullptr) {
         std::cerr << "LoadLibraryW failed: " << GetLastError() << '\n';
         return 2;
+    }
+    MEMORY_BASIC_INFORMATION mapping{};
+    if (VirtualQuery(module, &mapping, sizeof(mapping)) == 0 ||
+        mapping.AllocationBase != module || mapping.Type != MEM_IMAGE) {
+        std::cerr << "Loaded ASI was not mapped as an image.\n";
+        FreeLibrary(module);
+        return 12;
     }
 
     const auto initialize = loadExport<InitializeAsi>(module, "InitializeASI");
@@ -84,24 +116,66 @@ int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
         std::strcmp(log_message, repeatedLog) != 0) {
         FreeLibrary(module);return 8;
     }
-    if(!FreeLibrary(module))return 9;
+    if (!FreeLibrary(module)) {
+        return 9;
+    }
+    if (VirtualQuery(module, &mapping, sizeof(mapping)) == 0 ||
+        (mapping.AllocationBase == module && mapping.Type == MEM_IMAGE)) {
+        std::cerr << "ASI image was not released after FreeLibrary.\n";
+        return 13;
+    }
     return 0;
 }
 
-int wmain(int argc,wchar_t** argv){
-    if(argc!=3)return 1;
+int runCycles(const wchar_t* normalModule, const wchar_t* failureModule, int count) {
     using vcp::BootstrapStatus;
-    if (const int failure = cycle(argv[2], BootstrapStatus::InspectionFailed)) {
-        return failure;
+    for (int i = 0; i < count; ++i) {
+        if (const int result = cycle(normalModule, BootstrapStatus::UnrecognizedBuild)) {
+            return result;
+        }
+        if (const int result = cycle(failureModule, BootstrapStatus::InspectionFailed)) {
+            return result;
+        }
     }
-    std::cout << "Injected read failure remained terminal after repeated initialization\n";
-    DWORD before=0,after=0;
-    if(const int warm=cycle(argv[1], BootstrapStatus::UnrecognizedBuild))return warm;
-    if(!GetProcessHandleCount(GetCurrentProcess(),&before))return 10;
-    for(int i=0;i<20;++i){
-        if(const int result=cycle(argv[1], BootstrapStatus::UnrecognizedBuild))return result;
+    return 0;
+}
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc != 3) return 1;
+
+    constexpr int cyclesPerWindow = 20;
+    std::array<Resources, 4> observations{};
+    if (const int warmup = runCycles(argv[1], argv[2], cyclesPerWindow)) {
+        return warmup;
     }
-    if(!GetProcessHandleCount(GetCurrentProcess(),&after))return 11;
-    std::cout<<"20 load/init/unload cycles after warmup; handles before="<<before<<", after="<<after<<'\n';
+    for (std::size_t i = 0; i < observations.size(); ++i) {
+        if (i != 0) {
+            if (const int result = runCycles(argv[1], argv[2], cyclesPerWindow)) {
+                return result;
+            }
+        }
+        if (!measureResources(observations[i])) {
+            std::cerr << "Could not measure process resources: " << GetLastError() << '\n';
+            return 10;
+        }
+    }
+
+    // Both fixtures are unloaded and all worker threads joined at each sample.
+    // Compare handle counts with the warmed process's own baseline.
+    std::cout << "Post-warmup samples, " << cyclesPerWindow
+              << " load/init/unload cycles per module between samples\n";
+    for (std::size_t i = 0; i < observations.size(); ++i) {
+        const auto& sample = observations[i];
+        std::cout << "  window=" << i << " handles=" << sample.handles
+                  << " private=" << sample.privateBytes
+                  << " working_set=" << sample.workingSetBytes
+                  << " peak_commit=" << sample.peakCommitBytes << " bytes\n";
+    }
+    for (const auto& sample : observations) {
+        if (sample.handles > observations.front().handles) {
+            std::cerr << "Handle count grew after the warmed, unloaded baseline.\n";
+            return 11;
+        }
+    }
     return 0;
 }
