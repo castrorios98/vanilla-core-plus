@@ -1,12 +1,14 @@
 #include "vcp/patch_registry.hpp"
 
 #include <cstring>
+#include <limits>
 
 namespace vcp {
 namespace {
 
 bool copyIdentifier(std::string_view value, std::array<char, 64>& destination) noexcept {
-    if (value.empty() || value.size() >= destination.size()) {
+    if (value.empty() || value.size() >= destination.size() ||
+        value.find('\0') != std::string_view::npos) {
         return false;
     }
     std::memcpy(destination.data(), value.data(), value.size());
@@ -22,22 +24,31 @@ bool equals(const std::array<char, 64>& stored, std::string_view value) noexcept
 
 } // namespace
 
-ClaimResult PatchRegistry::reserve(std::uintptr_t address, std::string_view patch_id,
+ClaimResult PatchRegistry::reserve(std::uintptr_t address, std::size_t length,
+                                  std::string_view patch_id,
                                   std::string_view owner) noexcept {
-    if (address == 0 || patch_id.empty() || owner.empty() ||
+    if (address == 0 || length == 0 ||
+        length > std::numeric_limits<std::uintptr_t>::max() - address ||
+        patch_id.empty() || owner.empty() ||
         patch_id.size() >= Claim{}.patch_id.size() ||
-        owner.size() >= Claim{}.owner.size()) {
+        owner.size() >= Claim{}.owner.size() ||
+        patch_id.find('\0') != std::string_view::npos ||
+        owner.find('\0') != std::string_view::npos) {
         return ClaimResult::Invalid;
     }
 
     std::lock_guard<std::mutex> lock(mutex_);
+    const auto end = address + length;
     for (std::size_t index = 0; index < count_; ++index) {
         const auto& claim = claims_[index];
-        if (claim.address == address && equals(claim.patch_id, patch_id) &&
+        const auto claimEnd = claim.address + claim.length;
+        if (claim.address == address && claim.length == length &&
+            equals(claim.patch_id, patch_id) &&
             equals(claim.owner, owner)) {
             return ClaimResult::Duplicate;
         }
-        if (claim.address == address || equals(claim.patch_id, patch_id)) {
+        const bool overlaps = address < claimEnd && claim.address < end;
+        if (overlaps || equals(claim.patch_id, patch_id)) {
             return ClaimResult::Conflict;
         }
     }
@@ -45,11 +56,14 @@ ClaimResult PatchRegistry::reserve(std::uintptr_t address, std::string_view patc
     if (count_ == kCapacity) {
         return ClaimResult::Full;
     }
-    auto& claim = claims_[count_];
+    Claim claim{};
     claim.address = address;
-    if (!copyIdentifier(patch_id, claim.patch_id) || !copyIdentifier(owner, claim.owner)) {
+    claim.length = length;
+    if (!copyIdentifier(patch_id, claim.patch_id) ||
+        !copyIdentifier(owner, claim.owner)) {
         return ClaimResult::Invalid;
     }
+    claims_[count_] = claim;
     ++count_;
     return ClaimResult::Reserved;
 }

@@ -4,11 +4,14 @@
 #include "vcp/log_buffer.hpp"
 #include "vcp/patch_registry.hpp"
 
+#include <array>
 #include <cmath>
+#include <atomic>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -24,6 +27,8 @@ int failures = 0;
 void testConfigParser() {
     const auto parsed = vcp::parseConfig(
         "; defaults are safe\n"
+        "[Core]\n"
+        "SchemaVersion = 1 ; current schema\n"
         "[Modules]\n"
         "Diagnostics = diagnostic\n"
         "Visibility = disabled\n"
@@ -37,21 +42,77 @@ void testConfigParser() {
     CHECK(parsed.config.mode(vcp::ModuleId::Visibility) == vcp::ModuleMode::Disabled);
     CHECK(parsed.config.frame_time_window == 1200);
 
+    const std::string bomCrLf =
+        std::string("\xEF\xBB\xBF") +
+        "[Core] ; version\n"
+        "SchemaVersion=1 # current\n"
+        "[Modules] ; module section\n"
+        "Visibility = disabled ; inline comment\n"
+        "[Diagnostics]\r\n"
+        "FrameTimeWindow = 30 # lower boundary\r\n";
+    const auto parsedBomCrLf = vcp::parseConfig(bomCrLf);
+    CHECK(static_cast<bool>(parsedBomCrLf));
+    CHECK(parsedBomCrLf.config.frame_time_window == 30);
+
+    const auto exactInputLimit = [] {
+        std::string input = "[Core]\nSchemaVersion=1\n";
+        while (input.size() < 16 * 1024) {
+            const auto remaining = 16 * 1024 - input.size();
+            if (remaining > 256) {
+                input.push_back(';');
+                input.append(254, 'x');
+                input.push_back('\n');
+            } else {
+                input.push_back(';');
+                input.append(remaining - 1, 'x');
+            }
+        }
+        return input;
+    }();
+    CHECK(exactInputLimit.size() == 16 * 1024);
+    CHECK(static_cast<bool>(vcp::parseConfig(exactInputLimit)));
+
+    const auto missingVersion = vcp::parseConfig("[Modules]\nVisibility=disabled\n");
+    CHECK(missingVersion.error == vcp::ConfigError::MissingSchemaVersion);
+    const auto unsupportedVersion = vcp::parseConfig(
+        "[Core]\nSchemaVersion=2\n");
+    CHECK(unsupportedVersion.error == vcp::ConfigError::UnsupportedSchemaVersion);
+    const auto duplicateVersion = vcp::parseConfig(
+        "[Core]\nSchemaVersion=1\nSchemaVersion=1\n");
+    CHECK(duplicateVersion.error == vcp::ConfigError::DuplicateKey);
+    const auto malformedVersion = vcp::parseConfig(
+        "[Core]\nSchemaVersion=1#adjacent\n");
+    CHECK(malformedVersion.error == vcp::ConfigError::InvalidValue);
+
     const auto duplicate = vcp::parseConfig(
-        "[Modules]\nVisibility=disabled\nVisibility=active\n");
+        "[Core]\nSchemaVersion=1\n[Modules]\n"
+        "Visibility=disabled\nVisibility=active\n");
     CHECK(duplicate.error == vcp::ConfigError::DuplicateKey);
     CHECK(duplicate.line == 3);
 
-    const auto malformed = vcp::parseConfig("[Modules\nVisibility=active\n");
+    const auto malformed = vcp::parseConfig(
+        "[Core]\nSchemaVersion=1\n[Modules\nVisibility=active\n");
     CHECK(malformed.error == vcp::ConfigError::InvalidEntry);
     CHECK(malformed.line == 1);
 
-    const auto unknown = vcp::parseConfig("[Modules]\nVisibilty=active\n");
-    CHECK(unknown.error == vcp::ConfigError::UnknownKey);
+    const auto unknownVersioned = vcp::parseConfig(
+        "[Core]\nSchemaVersion=1\n[Modules]\nVisibilty=active\n");
+    CHECK(unknownVersioned.error == vcp::ConfigError::UnknownKey);
 
     const auto invalidWindow = vcp::parseConfig(
-        "[Diagnostics]\nFrameTimeWindow=3601\n");
+        "[Core]\nSchemaVersion=1\n[Diagnostics]\nFrameTimeWindow=3601\n");
     CHECK(invalidWindow.error == vcp::ConfigError::InvalidValue);
+    const auto minimumWindow = vcp::parseConfig(
+        "[Core]\nSchemaVersion=1\n[Diagnostics]\nFrameTimeWindow=30\n");
+    CHECK(static_cast<bool>(minimumWindow));
+
+    std::string nulInput = "[Core]\nSchemaVersion=1\n[Modules]\nVis";
+    nulInput.push_back('\0');
+    nulInput += "ibility=active\n";
+    CHECK(vcp::parseConfig(nulInput).error == vcp::ConfigError::EmbeddedNull);
+
+    CHECK(vcp::configErrorMessage(vcp::ConfigError::UnknownKey).size() < 64);
+    CHECK(vcp::configErrorMessage(vcp::ConfigError::UnsupportedSchemaVersion).size() < 64);
 
     const std::string oversized(16 * 1024 + 1, 'x');
     CHECK(vcp::parseConfig(oversized).error == vcp::ConfigError::InputTooLarge);
@@ -80,23 +141,85 @@ void testExecutableIdentity() {
 
 void testPatchRegistry() {
     vcp::PatchRegistry registry;
-    CHECK(registry.reserve(0x1000, "visibility.lod", "visibility") ==
+    CHECK(registry.reserve(0x1000, 16, "visibility.lod", "visibility") ==
           vcp::ClaimResult::Reserved);
-    CHECK(registry.reserve(0x1000, "visibility.lod", "visibility") ==
+    CHECK(registry.reserve(0x1000, 16, "visibility.lod", "visibility") ==
           vcp::ClaimResult::Duplicate);
-    CHECK(registry.reserve(0x1000, "streaming.reader", "streaming") ==
+    CHECK(registry.reserve(0x1000, 16, "streaming.reader", "streaming") ==
           vcp::ClaimResult::Conflict);
-    CHECK(registry.reserve(0x2000, "visibility.lod", "visibility") ==
+    CHECK(registry.reserve(0x2000, 16, "visibility.lod", "visibility") ==
           vcp::ClaimResult::Conflict);
-    CHECK(registry.reserve(0, "invalid", "test") == vcp::ClaimResult::Invalid);
-    CHECK(registry.size() == 1);
+    CHECK(registry.reserve(0x1008, 4, "partial", "test") ==
+          vcp::ClaimResult::Conflict);
+    CHECK(registry.reserve(0x1004, 2, "contained", "test") ==
+          vcp::ClaimResult::Conflict);
+    CHECK(registry.reserve(0x0ff0, 32, "contains", "test") ==
+          vcp::ClaimResult::Conflict);
+    CHECK(registry.reserve(0x1010, 2, "adjacent", "test") ==
+          vcp::ClaimResult::Reserved);
+    CHECK(registry.reserve(0x3000, 0, "zero-length", "test") ==
+          vcp::ClaimResult::Invalid);
+    CHECK(registry.reserve(0, 1, "null-address", "test") ==
+          vcp::ClaimResult::Invalid);
+    const auto maxAddress = std::numeric_limits<std::uintptr_t>::max();
+    CHECK(registry.reserve(maxAddress, 1, "overflow", "test") ==
+          vcp::ClaimResult::Invalid);
+    CHECK(registry.reserve(maxAddress - 4, 5, "overflow", "test") ==
+          vcp::ClaimResult::Invalid);
+    CHECK(registry.reserve(maxAddress - 4, 4, "last-range", "test") ==
+          vcp::ClaimResult::Reserved);
+    const std::string nulId("patch\0suffix", 12);
+    const std::string nulOwner("owner\0suffix", 12);
+    CHECK(registry.reserve(0x4000, 1, nulId, "test") ==
+          vcp::ClaimResult::Invalid);
+    CHECK(registry.reserve(0x4000, 1, "valid-id", nulOwner) ==
+          vcp::ClaimResult::Invalid);
+    CHECK(registry.size() == 3);
 
     vcp::PatchRegistry full;
     for (std::size_t index = 0; index < vcp::PatchRegistry::kCapacity; ++index) {
         const auto id = "patch-" + std::to_string(index);
-        CHECK(full.reserve(0x1000 + index, id, "test") == vcp::ClaimResult::Reserved);
+        CHECK(full.reserve(0x10000 + index * 16, 4, id, "test") ==
+              vcp::ClaimResult::Reserved);
     }
-    CHECK(full.reserve(0x9000, "overflow", "test") == vcp::ClaimResult::Full);
+    CHECK(full.reserve(0x20000, 4, "overflow", "test") == vcp::ClaimResult::Full);
+}
+
+void testPatchRegistryConcurrency() {
+    vcp::PatchRegistry registry;
+    constexpr std::size_t kThreadCount = 16;
+    std::array<std::thread, kThreadCount> threads{};
+    std::atomic<std::size_t> ready{0};
+    std::atomic<bool> start{false};
+    std::atomic<std::size_t> reserved{0};
+    std::atomic<std::size_t> duplicates{0};
+
+    for (auto& thread : threads) {
+        thread = std::thread([&] {
+            ready.fetch_add(1, std::memory_order_release);
+            while (!start.load(std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+            const auto result =
+                registry.reserve(0x5000, 8, "one.patch", "parallel");
+            if (result == vcp::ClaimResult::Reserved) {
+                reserved.fetch_add(1, std::memory_order_relaxed);
+            } else if (result == vcp::ClaimResult::Duplicate) {
+                duplicates.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+    }
+
+    while (ready.load(std::memory_order_acquire) != kThreadCount) {
+        std::this_thread::yield();
+    }
+    start.store(true, std::memory_order_release);
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    CHECK(reserved.load() == 1);
+    CHECK(duplicates.load() == kThreadCount - 1);
+    CHECK(registry.size() == 1);
 }
 
 void testFrameTimeWindow() {
@@ -147,6 +270,7 @@ int main() {
     testConfigParser();
     testExecutableIdentity();
     testPatchRegistry();
+    testPatchRegistryConcurrency();
     testFrameTimeWindow();
     testBoundedLog();
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

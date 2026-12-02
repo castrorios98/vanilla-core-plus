@@ -1,4 +1,7 @@
 ; The foundation has no gameplay hooks. Active modes are parsed but not acted on.
+[Core]
+SchemaVersion = 1 ; Reject unknown versions rather than guessing defaults.
+
 [Modules]
 Diagnostics = diagnostic
 Visibility = disabled

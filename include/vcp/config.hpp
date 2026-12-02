@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 namespace vcp {
@@ -34,15 +35,20 @@ struct Config {
     ModuleMode mode(ModuleId module) const noexcept;
 };
 
+constexpr std::uint32_t kConfigSchemaVersion = 1;
+
 enum class ConfigError {
     None,
     InputTooLarge,
     LineTooLong,
+    EmbeddedNull,
     InvalidSection,
     InvalidEntry,
     UnknownKey,
     DuplicateKey,
     InvalidValue,
+    MissingSchemaVersion,
+    UnsupportedSchemaVersion,
 };
 
 struct ConfigParseResult {
@@ -56,5 +62,6 @@ struct ConfigParseResult {
 };
 
 ConfigParseResult parseConfig(std::string_view text) noexcept;
+std::string_view configErrorMessage(ConfigError error) noexcept;
 
 } // namespace vcp

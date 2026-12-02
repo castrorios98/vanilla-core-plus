@@ -48,3 +48,5 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 See [CORE-001 implementation notes](docs/core-001.md) for safety limits and rollback. See the [upstream audit](docs/research-001-upstream-audit.md) for pinned revisions, licenses, and compatibility findings.
+
+See [CORE-002 implementation notes](docs/core-002.md) for range-based patch ownership and the versioned INI schema.
