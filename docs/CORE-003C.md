@@ -1,0 +1,5 @@
+# CORE-003C — bounded host executable read
+
+Prior static audit raised risk of Windows EXCEPTION_IN_PAGE_ERROR when hashing a mapped view. Replace memory mapping with bounded allocation (32 MiB maximum, nothrow) and checked ReadFile in 64 KiB chunks. Read sharing only; refuse conflicting write/delete sharing. Require full file, exact EOF and unchanged size. Ordinary allocation/read failure returns explicit status; no memory mapping or process memory read. Still hashes on-disk bytes only, not loaded image or proof of authenticity. This can increase temporary memory use up to 32 MiB, released on return; startup cost and unusual filesystem errors not measured. No claim of full race immunity. Existing enum value MappingFailed retained for compatibility but no longer emitted. Internal file reader not exported.
+
+Add isolated Windows tests for null/empty path, empty file, denied sharing, malformed file, missing file and host read; existing ASI smoke test remains. Fix possible range-loop copy warning in regression test. No game files touched, no GTA hook, no approved fingerprint. CI pending. Need host fault injection and profiling before approval.
