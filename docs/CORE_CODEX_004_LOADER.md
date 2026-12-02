@@ -38,3 +38,7 @@ Se extrajo solo `dinput8.dll`, sin cargarla. Su SHA-256 es `8ad504e4047ade8e7cd2
 Se prepararon los directorios aislados `fixtures/disabled` y `fixtures/enabled` con el mismo proxy verificado y una sola copia de Core Release (SHA-256 `b223a0c109cd7232660f445fdd27f2e82e939e4027bbc68fb4f456c1fb386a13`), diferenciados solo por `LoadPlugins`. No contienen un ejecutable preparado para lanzar. Ningún binario de terceros se subió al proyecto.
 
 Bloqueo actual: TASKS registra TRAFFIC-CLI-018 **en curso con el turno local reservado**. Pendientes tras su liberación: compilar solo el host, ejecutar primero el negativo y luego el positivo y verificar el log, el estado inerte, recursos y salida. No se ejecutaron el loader, el host ni GTA, ni se hicieron compilaciones. **NO APROBADO PARA INSTALAR EN GTA.**
+
+## Checkpoint 5 · Reanudación y reserva
+
+El propietario confirmó la finalización de TRAFFIC-CLI-018 y el Hub registra el turno liberado. El checkout y la rama remota coincidían con `35a91c9b4613d2c614490b890643eb98a8117be2`; se retomaron los escenarios existentes. Se verificó de nuevo el SHA-256 del ZIP y de ambas copias de la DLL y del ASI Release. No se detectaron procesos de compilación en el sondeo local. Se reserva el turno para el host aislado; no se recompilarán Core ni UAL. Siguiente: compilar el host en Win32, comprobar su identidad y ejecutar primero el control negativo.
