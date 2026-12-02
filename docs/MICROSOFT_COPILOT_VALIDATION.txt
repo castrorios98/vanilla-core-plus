@@ -1,0 +1,508 @@
+MICROSOFT COPILOT — validation protocol and selected build/test sources
+Read-only audit, no code edits or GTA installation. No game binaries.
+
+===== eec76a1846750cc43a229ce4bfeb6bb007316fd4 / docs/PROTOCOLO_VALIDACION_PRE_GTA.md / Git blob d6fbfcd1f885d61405ecf41729987e8f6cf136b6 =====
+# Protocolo obligatorio de seguridad y validación previa a GTA
+Decisión del propietario, 2026-12-01 (Costa Rica). Estado inicial: NO APROBADO PARA INSTALAR EN GTA. Aplica a toda rama, ASI, módulo y candidato de Vanilla Core Plus. Una compilación exitosa no autoriza probarlo en el juego.
+
+## Puertas de aceptación (secuenciales)
+1. Arquitectura e integración: reconciliar CORE-002 y BOOT-001 en rama independiente, preservar registro por rangos, parser, pruebas y bootstrap; definir propietarios y dependencias de módulos, ciclo de vida, hilos y loader lock. No hooks ni escrituras GTA. Revisar contrato de loader y compatibilidad prevista con SilentPatch, MixSets, OLA, Proper Streaming, Project2DFX y Framerate Vigilante; no duplicar correcciones.
+2. Pruebas portables: corregir fallos confirmados, configuración transaccional, límites numéricos, rangos y overflow, PE truncados/malformados, SHA-256 con vectores conocidos, métricas y logs acotados. Ejecutar pruebas nominales, fronteras, entradas inválidas, regresiones, sanitizadores ASan/UBSan donde sean compatibles, y fuzzing acotado reproducible para parsers cuando proceda. No usar fast-math para validación de entradas no finitas. Registrar comandos, semillas, resultados y SHA.
+3. Pruebas Windows x86 fuera de GTA: MSVC Win32 Release y Debug, advertencias tratadas según política, PE32/i386 y exportaciones, host de prueba aislado y loader compatible, carga/descarga, inicialización repetida, versión desconocida, configuración corrupta, fallos de E/S, recursos y concurrencia aplicable. No usar el juego como sustituto de pruebas de host. Si falla una prueba, corregir y repetir suites afectadas.
+4. Seguridad de parches (antes de cualquier módulo activo): contratos de bytes esperados en imagen cargada, validación de identidad exacta y límites de región, conflictos externos, ownership, protección de páginas y reversión de cambios propios únicamente si siguen siendo propios. Probar con buffers y host sintético, incluidos solapamientos, modificaciones externas, fallos parciales y recuperación. No parchear GTA para validar este mecanismo. No aprobar ningún build por una huella inventada.
+5. Auditoría independiente del candidato exacto: revisión del diff, seguridad, recursos, dependencias, errores y cobertura; resolver hallazgos bloqueantes y repetir pruebas tras correcciones. Documentar riesgos residuales y límites. Confirmar CI y artefacto exacto, SHA256, dependencias, instrucciones de retirada, configuración segura y ausencia de cambios de datos de juego en candidato diagnóstico. No autorizar si faltan pruebas requeridas o existe fallo sin resolver que afecte seguridad.
+6. Autorización explícita: ChatGPT revisa evidencia y presenta al propietario el candidato, SHA, alcance, resultados, riesgos y plan reversible. Solo tras aprobación del propietario se permite primera prueba GTA, en copia de instalación y partidas respaldadas, con diagnóstico estrictamente pasivo, todos los módulos activos deshabilitados, sin modificar memoria del juego ni partidas. Si no se dispone de copia segura o respaldo, no realizar prueba. No retirar mods existentes para forzar éxito.
+
+## Después de la primera prueba
+Validar arranque/cierre, carga de partidas y misiones en copia, transiciones, compatibilidad incremental y baseline A/B de frametime (mediana/p95/p99), RAM/VRAM, I/O y tiempos de carga a 30 FPS. Nunca inferir FPS de un callback. Solo después de nuevas pruebas y autorización, evaluar un módulo activo por vez, con retirada y rollback comprobados; volver a la última versión segura si hay crash, corrupción, incompatibilidad o regresión. No prometer ausencia absoluta de fallos.
+
+## Evidencia y checkpoints
+Cada puerta tiene estado PENDIENTE / BLOQUEADA / APROBADA con SHA, resultados reales y enlaces. Cambio funcional invalida aprobación de pruebas afectadas y del candidato. Documentar inmediatamente cada hallazgo, ajuste, prueba y corrección en rama autorizada y Hub, verificar lectura posterior, y guardar informe parcial antes de agotar cuota. Revisiones repetidas no sustituyen pruebas. Si no se dispone de herramienta, marcar bloqueado, no inventar resultados. CORE-003 #8 es el primer seguimiento; PERF-001 y VIS-002 siguen separados; protocolo no cambia prioridad principal Traffic AI.
+
+
+===== 8149dec94b693f2e37566a716bfa55137b8baabd / tests/core_tests.cpp / Git blob 493ea6f637425b49044d097dae43f2640270d709 =====
+#include "vcp/config.hpp"
+#include "vcp/executable_identity.hpp"
+#include "vcp/frame_time_window.hpp"
+#include "vcp/log_buffer.hpp"
+#include "vcp/patch_registry.hpp"
+#include "vcp/pe_image.hpp"
+#include "vcp/sha256.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <string>
+
+namespace {
+
+int failures = 0;
+const char kHexDigits[] = "0123456789abcdef";
+
+#define CHECK(expression) do { \
+    if (!(expression)) { \
+        std::cerr << __FILE__ << ':' << __LINE__ << ": " #expression " failed\n"; \
+        ++failures; \
+    } \
+} while (false)
+
+void writeU16(std::string& image, std::size_t offset, std::uint16_t value) {
+    image[offset] = static_cast<char>(value);
+    image[offset + 1] = static_cast<char>(value >> 8U);
+}
+
+void writeU32(std::string& image, std::size_t offset, std::uint32_t value) {
+    for (std::size_t index = 0; index < 4; ++index) {
+        image[offset + index] = static_cast<char>(value >> (index * 8U));
+    }
+}
+
+std::string digestHex(const vcp::Sha256Digest& digest) {
+    std::string result;
+    result.reserve(digest.size() * 2);
+    for (const auto byte : digest) {
+        result.push_back(kHexDigits[byte >> 4U]);
+        result.push_back(kHexDigits[byte & 0x0fU]);
+    }
+    return result;
+}
+
+std::string makeMinimalPe32() {
+    std::string image(0x200, '\0');
+    image[0] = 'M';
+    image[1] = 'Z';
+    writeU32(image, 0x3c, 0x80);
+    image[0x80] = 'P';
+    image[0x81] = 'E';
+    writeU16(image, 0x84, vcp::kPeMachineI386);
+    writeU16(image, 0x86, 1);
+    writeU32(image, 0x88, 0x12345678);
+    writeU16(image, 0x94, 0xe0);
+    writeU16(image, 0x98, 0x010b);
+    writeU32(image, 0x98 + 56, 0x1000);
+    writeU32(image, 0x98 + 60, 0x200);
+    writeU32(image, 0x98 + 64, 0xaabbccdd);
+    return image;
+}
+
+void testConfigParser() {
+    const auto parsed = vcp::parseConfig(
+        "; defaults are safe\n"
+        "[Modules]\n"
+        "Diagnostics = diagnostic\n"
+        "Visibility = disabled\n"
+        "Streaming = active\n"
+        "Limits = disabled\n"
+        "FramePacing = disabled\n"
+        "[Diagnostics]\n"
+        "FrameTimeWindow = 1200\n");
+    CHECK(static_cast<bool>(parsed));
+    CHECK(parsed.config.mode(vcp::ModuleId::Streaming) == vcp::ModuleMode::Active);
+    CHECK(parsed.config.mode(vcp::ModuleId::Visibility) == vcp::ModuleMode::Disabled);
+    CHECK(parsed.config.frame_time_window == 1200);
+
+    const auto duplicate = vcp::parseConfig(
+        "[Modules]\nVisibility=disabled\nVisibility=active\n");
+    CHECK(duplicate.error == vcp::ConfigError::DuplicateKey);
+    CHECK(duplicate.line == 3);
+
+    const auto malformed = vcp::parseConfig("[Modules\nVisibility=active\n");
+    CHECK(malformed.error == vcp::ConfigError::InvalidEntry);
+    CHECK(malformed.line == 1);
+
+    const auto unknown = vcp::parseConfig("[Modules]\nVisibilty=active\n");
+    CHECK(unknown.error == vcp::ConfigError::UnknownKey);
+
+    const auto invalidWindow = vcp::parseConfig(
+        "[Diagnostics]\nFrameTimeWindow=3601\n");
+    CHECK(invalidWindow.error == vcp::ConfigError::InvalidValue);
+
+    const std::string oversized(16 * 1024 + 1, 'x');
+    CHECK(vcp::parseConfig(oversized).error == vcp::ConfigError::InputTooLarge);
+
+    const std::string longLine(257, 'x');
+    CHECK(vcp::parseConfig(longLine).error == vcp::ConfigError::LineTooLong);
+}
+
+void testExecutableIdentity() {
+    vcp::SupportedBuild supported{};
+    supported.name = "test-only";
+    supported.fingerprint.machine = vcp::kPeMachineI386;
+    supported.fingerprint.pe_timestamp = 123;
+    supported.fingerprint.image_size = 456;
+    supported.fingerprint.checksum = 789;
+    supported.fingerprint.sha256[0] = 42;
+
+    auto observed = supported.fingerprint;
+    CHECK(vcp::matchesFingerprint(observed, supported));
+
+    observed.sha256[0] = 43;
+    CHECK(!vcp::matchesFingerprint(observed, supported));
+    CHECK(vcp::findSupportedBuild(observed, &supported, 1) == nullptr);
+    CHECK(vcp::findSupportedBuild(observed, nullptr, 0) == nullptr);
+}
+
+void testSha256() {
+    vcp::Sha256Digest digest{};
+    CHECK(vcp::sha256("", digest));
+    CHECK(digestHex(digest) ==
+          "e3b0c44298fc1c149afbf4c8996fb924"
+          "27ae41e4649b934ca495991b7852b855");
+    CHECK(vcp::sha256("abc", digest));
+    CHECK(digestHex(digest) ==
+          "ba7816bf8f01cfea414140de5dae2223"
+          "b00361a396177a9cb410ff61f20015ad");
+}
+
+void testPeImageInspection() {
+    auto image = makeMinimalPe32();
+    const auto inspected = vcp::inspectPe32(image);
+    CHECK(static_cast<bool>(inspected));
+    CHECK(inspected.fingerprint.machine == vcp::kPeMachineI386);
+    CHECK(inspected.fingerprint.pe_timestamp == 0x12345678);
+    CHECK(inspected.fingerprint.image_size == 0x1000);
+    CHECK(inspected.fingerprint.checksum == 0xaabbccdd);
+    vcp::Sha256Digest expected_hash{};
+    CHECK(vcp::sha256(image, expected_hash));
+    CHECK(inspected.fingerprint.sha256 == expected_hash);
+
+    CHECK(vcp::inspectPe32("MZ").error == vcp::PeImageError::TruncatedDosHeader);
+
+    auto invalid_dos = image;
+    invalid_dos[0] = 'N';
+    CHECK(vcp::inspectPe32(invalid_dos).error ==
+          vcp::PeImageError::InvalidDosSignature);
+
+    auto invalid_nt_offset = image;
+    writeU32(invalid_nt_offset, 0x3c, 0x20);
+    CHECK(vcp::inspectPe32(invalid_nt_offset).error ==
+          vcp::PeImageError::InvalidNtOffset);
+    writeU32(invalid_nt_offset, 0x3c, 0xffffffffU);
+    CHECK(vcp::inspectPe32(invalid_nt_offset).error ==
+          vcp::PeImageError::TruncatedNtHeaders);
+
+    auto invalid_pe_signature = image;
+    invalid_pe_signature[0x80] = 'N';
+    CHECK(vcp::inspectPe32(invalid_pe_signature).error ==
+          vcp::PeImageError::InvalidPeSignature);
+
+    auto truncated_nt_headers = image;
+    truncated_nt_headers.resize(0x80 + 20);
+    CHECK(vcp::inspectPe32(truncated_nt_headers).error ==
+          vcp::PeImageError::TruncatedNtHeaders);
+
+    auto oversized_section_count = image;
+    writeU16(oversized_section_count, 0x86, 97);
+    CHECK(vcp::inspectPe32(oversized_section_count).error ==
+          vcp::PeImageError::InvalidSectionCount);
+
+    auto invalid_image_size = image;
+    writeU32(invalid_image_size, 0x98 + 56, 0);
+    CHECK(vcp::inspectPe32(invalid_image_size).error ==
+          vcp::PeImageError::InvalidImageSize);
+
+    auto invalid_headers_size = image;
+    writeU32(invalid_headers_size, 0x98 + 60, 0);
+    CHECK(vcp::inspectPe32(invalid_headers_size).error ==
+          vcp::PeImageError::InvalidHeadersSize);
+
+    auto incomplete_section_headers = image;
+    writeU32(incomplete_section_headers, 0x98 + 60, 0x180);
+    CHECK(vcp::inspectPe32(incomplete_section_headers).error ==
+          vcp::PeImageError::InvalidHeadersSize);
+
+    auto invalid_machine = image;
+    writeU16(invalid_machine, 0x84, 0x8664);
+    CHECK(vcp::inspectPe32(invalid_machine).error ==
+          vcp::PeImageError::UnsupportedMachine);
+
+    auto invalid_section_count = image;
+    writeU16(invalid_section_count, 0x86, 0);
+    CHECK(vcp::inspectPe32(invalid_section_count).error ==
+          vcp::PeImageError::InvalidSectionCount);
+
+    auto invalid_optional_header = image;
+    writeU16(invalid_optional_header, 0x94, 95);
+    CHECK(vcp::inspectPe32(invalid_optional_header).error ==
+          vcp::PeImageError::TruncatedOptionalHeader);
+
+    auto pe32_plus = image;
+    writeU16(pe32_plus, 0x98, 0x020b);
+    CHECK(vcp::inspectPe32(pe32_plus).error ==
+          vcp::PeImageError::UnsupportedOptionalHeader);
+
+    auto truncated_sections = image;
+    writeU32(truncated_sections, 0x98 + 60, 0x180);
+    truncated_sections.resize(0x190);
+    CHECK(vcp::inspectPe32(truncated_sections).error ==
+          vcp::PeImageError::TruncatedSectionTable);
+}
+
+void testPatchRegistry() {
+    vcp::PatchRegistry registry;
+    CHECK(registry.reserve(0x1000, "visibility.lod", "visibility") ==
+          vcp::ClaimResult::Reserved);
+    CHECK(registry.reserve(0x1000, "visibility.lod", "visibility") ==
+          vcp::ClaimResult::Duplicate);
+    CHECK(registry.reserve(0x1000, "streaming.reader", "streaming") ==
+          vcp::ClaimResult::Conflict);
+    CHECK(registry.reserve(0x2000, "visibility.lod", "visibility") ==
+          vcp::ClaimResult::Conflict);
+    CHECK(registry.reserve(0, "invalid", "test") == vcp::ClaimResult::Invalid);
+    CHECK(registry.size() == 1);
+
+    vcp::PatchRegistry full;
+    for (std::size_t index = 0; index < vcp::PatchRegistry::kCapacity; ++index) {
+        const auto id = "patch-" + std::to_string(index);
+        CHECK(full.reserve(0x1000 + index, id, "test") == vcp::ClaimResult::Reserved);
+    }
+    CHECK(full.reserve(0x9000, "overflow", "test") == vcp::ClaimResult::Full);
+}
+
+void testFrameTimeWindow() {
+    vcp::FrameTimeWindow window;
+    CHECK(!window.record(0.0));
+    CHECK(!window.record(-1.0));
+    CHECK(!window.record(std::numeric_limits<double>::infinity()));
+
+    CHECK(window.record(16.0));
+    CHECK(window.record(33.334));
+    CHECK(window.record(51.0));
+    CHECK(window.record(101.0));
+
+    const auto stats = window.snapshot();
+    CHECK(stats.sample_count == 4);
+    CHECK(std::abs(stats.median_ms - 33.334) < 0.001);
+    CHECK(std::abs(stats.p95_ms - 101.0) < 0.001);
+    CHECK(std::abs(stats.p99_ms - 101.0) < 0.001);
+    CHECK(stats.over_33_333_ms == 3);
+    CHECK(stats.over_50_ms == 2);
+    CHECK(stats.over_100_ms == 1);
+
+    window.clear();
+    CHECK(window.snapshot().sample_count == 0);
+}
+
+void testBoundedLog() {
+    vcp::BoundedLog log;
+    for (std::size_t index = 0; index < vcp::BoundedLog::kCapacity + 2; ++index) {
+        log.push(vcp::LogLevel::Info, std::to_string(index));
+    }
+    const auto snapshot = log.snapshot();
+    CHECK(snapshot.count == vcp::BoundedLog::kCapacity);
+    CHECK(std::string(snapshot.entries[0].message.data()) == "2");
+    CHECK(std::string(snapshot.entries[snapshot.count - 1].message.data()) == "129");
+
+    const std::string longMessage(vcp::BoundedLog::kMessageCapacity + 10, 'x');
+    log.push(vcp::LogLevel::Warning, longMessage);
+    const auto truncated = log.snapshot();
+    CHECK(std::char_traits<char>::length(
+              truncated.entries[truncated.count - 1].message.data()) ==
+          vcp::BoundedLog::kMessageCapacity - 1);
+}
+
+} // namespace
+
+int main() {
+    testConfigParser();
+    testExecutableIdentity();
+    testSha256();
+    testPeImageInspection();
+    testPatchRegistry();
+    testFrameTimeWindow();
+    testBoundedLog();
+    return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+
+===== 8149dec94b693f2e37566a716bfa55137b8baabd / CMakeLists.txt / Git blob fdc7f51c74aca3badd6144889d353a427b5c9614 =====
+cmake_minimum_required(VERSION 3.20)
+
+project(VanillaCorePlus LANGUAGES CXX)
+
+include(CTest)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(VCP_BUILD_ASI "Build the inert Windows x86 ASI entry point" ${WIN32})
+
+add_library(vcp_core STATIC
+    src/config.cpp
+    src/executable_identity.cpp
+    src/frame_time_window.cpp
+    src/log_buffer.cpp
+    src/pe_image.cpp
+    src/patch_registry.cpp
+    src/sha256.cpp
+)
+target_include_directories(vcp_core PUBLIC include)
+
+if(MSVC)
+    target_compile_options(vcp_core PRIVATE /W4 /WX /permissive-)
+else()
+    target_compile_options(vcp_core PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+if(VCP_BUILD_ASI)
+    if(NOT WIN32)
+        message(FATAL_ERROR "The ASI target can only be built on Windows.")
+    endif()
+    if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+        message(FATAL_ERROR "Vanilla Core Plus supports Windows x86 only; configure with -A Win32.")
+    endif()
+
+    add_library(VanillaCorePlus SHARED
+        src/asi_entry.cpp
+        src/host_executable_win32.cpp
+    )
+    target_link_libraries(VanillaCorePlus PRIVATE vcp_core)
+    target_compile_options(VanillaCorePlus PRIVATE /W4 /WX /permissive-)
+    set_target_properties(VanillaCorePlus PROPERTIES PREFIX "" SUFFIX ".asi")
+
+    if(BUILD_TESTING)
+        add_executable(vcp_asi_smoke_host tests/asi_smoke_host.cpp)
+        target_include_directories(vcp_asi_smoke_host PRIVATE include)
+        target_compile_options(vcp_asi_smoke_host PRIVATE /W4 /WX /permissive-)
+        add_test(NAME vcp_asi_load_unload
+                 COMMAND vcp_asi_smoke_host $<TARGET_FILE:VanillaCorePlus>)
+    endif()
+endif()
+
+if(BUILD_TESTING)
+    add_executable(vcp_core_tests tests/core_tests.cpp)
+    target_link_libraries(vcp_core_tests PRIVATE vcp_core)
+    if(MSVC)
+        target_compile_options(vcp_core_tests PRIVATE /W4 /WX /permissive-)
+    else()
+        target_compile_options(vcp_core_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME vcp_core_tests COMMAND vcp_core_tests)
+endif()
+
+
+===== 8149dec94b693f2e37566a716bfa55137b8baabd / .github/workflows/ci.yml / Git blob abe8980cd4bcbbee1be0faa011471a6b1f0101a9 =====
+name: Vanilla Core Plus CI
+
+on:
+  push:
+    branches: [main, core-001, boot-001]
+  pull_request:
+    branches: [main]
+
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DBUILD_TESTING=ON -DVCP_BUILD_ASI=OFF
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  windows-x86:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Win32
+        run: cmake -S . -B build -A Win32 -DBUILD_TESTING=ON -DVCP_BUILD_ASI=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+
+===== d09cfd67a126b0585bcab499ce06e668bd80b714 / CMakeLists.txt / Git blob 413a7fad0b29d1db6dfd19a1d96423b80a9c4131 =====
+cmake_minimum_required(VERSION 3.20)
+
+project(VanillaCorePlus LANGUAGES CXX)
+
+include(CTest)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(VCP_BUILD_ASI "Build the inert Windows x86 ASI entry point" ${WIN32})
+
+add_library(vcp_core STATIC
+    src/config.cpp
+    src/executable_identity.cpp
+    src/frame_time_window.cpp
+    src/log_buffer.cpp
+    src/patch_registry.cpp
+)
+target_include_directories(vcp_core PUBLIC include)
+
+if(MSVC)
+    target_compile_options(vcp_core PRIVATE /W4 /WX /permissive-)
+else()
+    target_compile_options(vcp_core PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+if(VCP_BUILD_ASI)
+    if(NOT WIN32)
+        message(FATAL_ERROR "The ASI target can only be built on Windows.")
+    endif()
+    if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+        message(FATAL_ERROR "Vanilla Core Plus supports Windows x86 only; configure with -A Win32.")
+    endif()
+
+    add_library(VanillaCorePlus SHARED src/asi_entry.cpp)
+    target_link_libraries(VanillaCorePlus PRIVATE vcp_core)
+    target_compile_options(VanillaCorePlus PRIVATE /W4 /WX /permissive-)
+    set_target_properties(VanillaCorePlus PROPERTIES PREFIX "" SUFFIX ".asi")
+endif()
+
+if(BUILD_TESTING)
+    find_package(Threads REQUIRED)
+    add_executable(vcp_core_tests tests/core_tests.cpp)
+    target_link_libraries(vcp_core_tests PRIVATE vcp_core Threads::Threads)
+    if(MSVC)
+        target_compile_options(vcp_core_tests PRIVATE /W4 /WX /permissive-)
+    else()
+        target_compile_options(vcp_core_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME vcp_core_tests COMMAND vcp_core_tests)
+endif()
+
+
+===== d09cfd67a126b0585bcab499ce06e668bd80b714 / .github/workflows/ci.yml / Git blob c1f1ff403005beead5d1e72ea98d9f0328e9f666 =====
+name: Vanilla Core Plus CI
+
+on:
+  push:
+    branches: [main, core-001, core-002]
+  pull_request:
+    branches: [main]
+
+jobs:
+  portable:
+    name: Portable C++17 tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DBUILD_TESTING=ON -DVCP_BUILD_ASI=OFF
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  windows-x86:
+    name: Windows MSVC x86
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Win32
+        run: cmake -S . -B build -A Win32 -DBUILD_TESTING=ON -DVCP_BUILD_ASI=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
