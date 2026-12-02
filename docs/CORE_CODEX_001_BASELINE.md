@@ -29,3 +29,9 @@ SHA probado: `d09cfd67a126b0585bcab499ce06e668bd80b714`. CMake/CTest 3.31.6-msvc
 | Debug | Correcta. `vcp_core_tests` 1/1, 0,08 s total | `f5ce9d5b5add81d026352ac53e784df77b8679106f064dfb53513d0cc94b465e` |
 
 Se comprobó el encabezado PE de ambos binarios y el árbol de fuentes siguió limpio. CORE-002 no registra host de carga. Próximo paso: inspeccionar y probar el host existente de BOOT-001 en un árbol separado y con su propio ASI.
+
+## Checkpoint 5 · Host aislado de BOOT-001
+
+Se verificó `8149dec94b693f2e37566a716bfa55137b8baabd` en un worktree separado (`source-boot`, HEAD separado) y se repitieron los comandos MSVC Win32 en `build-boot`. CTest aprobó `vcp_asi_load_unload` y `vcp_core_tests`: **2/2 en Release (0,20 s)** y **2/2 en Debug (0,16 s)**. El host carga únicamente el ASI de su build, resuelve las tres exportaciones, comprueba que LoadLibrary no inicializa, invoca InitializeASI desde ocho hilos, comprueba UnrecognizedBuild y el log, y llama a FreeLibrary. El test existente no comprueba el valor de retorno de FreeLibrary.
+
+Se comprobó que host y ASI son PE32 i386. SHA-256 de los ASI: Release `a6235244be21572ed78730430c4d6d75008ac69f427382e883c542b69abfb8bd`; Debug `1f3feee8d08fbde383cabc140abbdda3718996f6e2f71a72a24e63b5bbab05a6`. Ambos árboles siguen limpios. El host cubre solo BOOT-001; no ejercita un loader de terceros ni demuestra que exista un candidato integrado. Próximo paso: comparar ambos lados del ancestro común y documentar el plan.
