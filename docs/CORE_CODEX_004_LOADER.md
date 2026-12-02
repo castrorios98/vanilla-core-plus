@@ -52,3 +52,9 @@ Se compiló únicamente `tests/external_loader/isolated_host.cpp`, con MSVC x86 
 `LoadPlugins=0`, con el ASI Release físicamente presente en `scripts`. Tres procesos Win32 nuevos: **3/3 salidas 0**, sin stderr ni timeout (210, 86 y 72 ms incluyendo arranque/salida). En cada run el host comprobó que Core no estaba mapeado antes ni después de `Sleep`. El log de UAL identificó `10.1.0 (3444a8a), Win32`, el disparo único en `.text`, la salida de la fase de carga y ningún arranque reportado bajo loader lock ni carga de Core.
 
 Handles antes de cargar: 67–68; después de armar: 138–140; tras disparar: 139–141. Memoria privada tras disparar: 2.973.696–3.006.464 bytes. Los hashes del host, loader, ASI e INI quedaron iguales en cada ejecución. El único archivo generado fue el log previsto del loader. Siguiente: repetir con `LoadPlugins=1`.
+
+## Checkpoint 8 · Positivo inicial y hallazgo del entorno
+
+Con `LoadPlugins=1` los tres procesos salieron con código 0, sin stderr ni timeout (89, 87 y 87 ms). Cada run detectó Core ausente antes del disparo y cargado después desde `scripts`, con las tres exportaciones. El host nunca llamó `InitializeASI`. El estado fue `UnrecognizedBuild` y el diagnóstico acotado quedó idéntico tras repetir `Sleep`. Los tres logs registraron un disparo y una carga de Core, sin arranque bajo loader lock. No cambiaron los hashes de entrada.
+
+El log reveló en los tres positivos un intento adicional de UAL de abrir `modloader\\modloader.asi` (error Win32 126); no se cargó. El entorno de prueba aún heredaba un extra del loader aunque no tenía ese plugin. La comparación de recursos inicial no se toma como el contraste limpio. Siguiente: fijar explícitamente la lista extra vacía solo en el INI del host y repetir ambos controles con el mismo host y binarios.
