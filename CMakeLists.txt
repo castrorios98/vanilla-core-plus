@@ -17,6 +17,8 @@ add_library(vcp_core STATIC
     src/log_buffer.cpp
     src/patch_registry.cpp
     src/tick_broker.cpp
+    src/pe_image.cpp
+    src/sha256.cpp
 )
 target_include_directories(vcp_core PUBLIC include)
 
@@ -34,10 +36,23 @@ if(VCP_BUILD_ASI)
         message(FATAL_ERROR "Vanilla Core Plus supports Windows x86 only; configure with -A Win32.")
     endif()
 
-    add_library(VanillaCorePlus SHARED src/asi_entry.cpp)
+    add_library(VanillaCorePlus SHARED src/asi_entry.cpp src/host_executable_win32.cpp)
     target_link_libraries(VanillaCorePlus PRIVATE vcp_core)
-    target_compile_options(VanillaCorePlus PRIVATE /W4 /WX /permissive-)
+    if(MSVC)
+        target_compile_options(VanillaCorePlus PRIVATE /W4 /WX /permissive-)
+    else()
+        target_compile_options(VanillaCorePlus PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
     set_target_properties(VanillaCorePlus PROPERTIES PREFIX "" SUFFIX ".asi")
+    if(BUILD_TESTING)
+        add_executable(vcp_asi_smoke_host tests/asi_smoke_host.cpp)
+        target_include_directories(vcp_asi_smoke_host PRIVATE include)
+        add_dependencies(vcp_asi_smoke_host VanillaCorePlus)
+        if(MSVC)
+            target_compile_options(vcp_asi_smoke_host PRIVATE /W4 /WX /permissive-)
+        endif()
+        add_test(NAME vcp_asi_load_unload COMMAND vcp_asi_smoke_host "$<TARGET_FILE:VanillaCorePlus>")
+    endif()
 endif()
 
 if(BUILD_TESTING)
@@ -67,4 +82,15 @@ if(BUILD_TESTING AND WIN32)
     add_dependencies(vcp_interop_host vcp_tick_client_a vcp_tick_client_b)
     add_test(NAME vcp_interop_host COMMAND vcp_interop_host
         "$<TARGET_FILE:vcp_tick_client_a>" "$<TARGET_FILE:vcp_tick_client_b>")
+endif()
+
+if(BUILD_TESTING)
+    add_executable(vcp_boot_tests tests/bootstrap_tests.cpp)
+    target_link_libraries(vcp_boot_tests PRIVATE vcp_core)
+    if(MSVC)
+        target_compile_options(vcp_boot_tests PRIVATE /W4 /WX /permissive-)
+    else()
+        target_compile_options(vcp_boot_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME vcp_boot_tests COMMAND vcp_boot_tests)
 endif()

@@ -1,0 +1,7 @@
+# CORE-003A — isolated architecture reconciliation
+
+Base INTEROP-004 548d5af (descends from CORE-002 d09cfd6). Selectively imported bootstrap, PE/SHA, host inspection, passive ASI entry and smoke host from BOOT-001 8149dec. This is a source reconciliation, not a Git merge or release. Existing CORE-002 range-aware PatchRegistry, config schema/parser, core tests, INI and interoperability broker remain intact. BOOT-001 SHA/PE tests moved into independent bootstrap_tests target to preserve both suites without obsolete registry/config tests. Added portable + Windows smoke test targets, conditional compiler flags. No production branch changes.
+
+Bootstrap remains fail-closed: no approved fingerprints; InitializeASI outside DllMain per previously documented UAL v10.1.0 source contract; no game memory reads/writes, native hook or broker export. No user GTA test. Earlier audit flags partial parser result, nominal FPS threshold and config window, mapped-file I/O failure risk, lifecycle and actual loader verification; these are still pending, not waived. PE/file parser identifies disk content only. Provider negotiation remains synthetic. Required pre-GTA protocol continues to apply; no gate approval from this integration alone.
+
+CI pending for combined source. Next fix parser transactionality and other confirmed audit findings, run full combined suites and host checks, then independent audit. Preserve previous branches and installed versions.

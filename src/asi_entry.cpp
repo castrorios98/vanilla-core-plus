@@ -1,4 +1,73 @@
+#include "vcp/bootstrap_status.hpp"
+#include "vcp/host_executable.hpp"
+#include "vcp/log_buffer.hpp"
+
 #include <Windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+namespace {
+
+std::atomic<vcp::BootstrapStatus> g_bootstrap_status{
+    vcp::BootstrapStatus::NotRun};
+vcp::BoundedLog g_bootstrap_log;
+
+} // namespace
+
+extern "C" __declspec(dllexport) void __cdecl InitializeASI() noexcept {
+    auto expected = vcp::BootstrapStatus::NotRun;
+    if (!g_bootstrap_status.compare_exchange_strong(
+            expected, vcp::BootstrapStatus::InProgress,
+            std::memory_order_acq_rel, std::memory_order_acquire)) {
+        return;
+    }
+
+    const auto inspection = vcp::inspectHostExecutable();
+    g_bootstrap_log.push(
+        inspection ? vcp::LogLevel::Info : vcp::LogLevel::Warning,
+        inspection
+            ? "Host executable identified; no approved build fingerprints configured."
+            : "Host executable inspection failed; features remain disabled.");
+    g_bootstrap_status.store(
+        inspection ? vcp::BootstrapStatus::UnrecognizedBuild
+                   : vcp::BootstrapStatus::InspectionFailed,
+        std::memory_order_release);
+}
+
+extern "C" __declspec(dllexport) std::uint32_t __cdecl
+VcpGetBootstrapStatus() noexcept {
+    return static_cast<std::uint32_t>(
+        g_bootstrap_status.load(std::memory_order_acquire));
+}
+
+extern "C" __declspec(dllexport) std::uint32_t __cdecl
+VcpGetBootstrapLog(char* output, std::uint32_t capacity) noexcept {
+    if (output == nullptr || capacity == 0) {
+        return 0;
+    }
+
+    const auto snapshot = g_bootstrap_log.snapshot();
+    if (snapshot.count == 0) {
+        output[0] = '\0';
+        return 0;
+    }
+
+    const auto& message = snapshot.entries[snapshot.count - 1].message;
+    std::size_t length = 0;
+    while (length < message.size() && message[length] != '\0') {
+        ++length;
+    }
+    const auto copied = (std::min)(length, static_cast<std::size_t>(capacity - 1));
+    if (copied != 0) {
+        std::memcpy(output, message.data(), copied);
+    }
+    output[copied] = '\0';
+    return static_cast<std::uint32_t>(copied);
+}
 
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
