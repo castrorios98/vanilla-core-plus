@@ -16,6 +16,7 @@ add_library(vcp_core STATIC
     src/frame_time_window.cpp
     src/log_buffer.cpp
     src/patch_registry.cpp
+    src/tick_broker.cpp
 )
 target_include_directories(vcp_core PUBLIC include)
 
@@ -49,4 +50,10 @@ if(BUILD_TESTING)
         target_compile_options(vcp_core_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME vcp_core_tests COMMAND vcp_core_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(vcp_tick_tests tests/tick_broker_tests.cpp)
+    target_link_libraries(vcp_tick_tests PRIVATE vcp_core)
+    add_test(NAME vcp_tick_tests COMMAND vcp_tick_tests)
 endif()
