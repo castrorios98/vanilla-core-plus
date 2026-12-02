@@ -154,9 +154,42 @@ void testPeImageInspection() {
           vcp::PeImageError::InvalidDosSignature);
 
     auto invalid_nt_offset = image;
+    writeU32(invalid_nt_offset, 0x3c, 0x20);
+    CHECK(vcp::inspectPe32(invalid_nt_offset).error ==
+          vcp::PeImageError::InvalidNtOffset);
     writeU32(invalid_nt_offset, 0x3c, 0xffffffffU);
     CHECK(vcp::inspectPe32(invalid_nt_offset).error ==
           vcp::PeImageError::TruncatedNtHeaders);
+
+    auto invalid_pe_signature = image;
+    invalid_pe_signature[0x80] = 'N';
+    CHECK(vcp::inspectPe32(invalid_pe_signature).error ==
+          vcp::PeImageError::InvalidPeSignature);
+
+    auto truncated_nt_headers = image;
+    truncated_nt_headers.resize(0x80 + 20);
+    CHECK(vcp::inspectPe32(truncated_nt_headers).error ==
+          vcp::PeImageError::TruncatedNtHeaders);
+
+    auto oversized_section_count = image;
+    writeU16(oversized_section_count, 0x86, 97);
+    CHECK(vcp::inspectPe32(oversized_section_count).error ==
+          vcp::PeImageError::InvalidSectionCount);
+
+    auto invalid_image_size = image;
+    writeU32(invalid_image_size, 0x98 + 56, 0);
+    CHECK(vcp::inspectPe32(invalid_image_size).error ==
+          vcp::PeImageError::InvalidImageSize);
+
+    auto invalid_headers_size = image;
+    writeU32(invalid_headers_size, 0x98 + 60, 0);
+    CHECK(vcp::inspectPe32(invalid_headers_size).error ==
+          vcp::PeImageError::InvalidHeadersSize);
+
+    auto incomplete_section_headers = image;
+    writeU32(incomplete_section_headers, 0x98 + 60, 0x180);
+    CHECK(vcp::inspectPe32(incomplete_section_headers).error ==
+          vcp::PeImageError::InvalidHeadersSize);
 
     auto invalid_machine = image;
     writeU16(invalid_machine, 0x84, 0x8664);

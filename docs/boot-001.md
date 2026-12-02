@@ -11,7 +11,7 @@ Mod Loader is not treated as an ASI bootstrapper. At source revision [`c44a5bdbf
 - `InitializeASI` runs at most once even if called concurrently. `DllMain` only disables thread notifications. The callback stores one fixed-size diagnostic in the existing in-memory bounded log; `VcpGetBootstrapLog` copies it into a caller-provided bounded buffer. It writes no files.
 - The process executable path comes from `GetModuleFileNameW(nullptr, ...)`. The executable is opened read-only with sharing enabled, mapped read-only, and limited to 32 MiB and 1023 path characters.
 - The PE32 parser accepts only i386 images and validates DOS/NT signatures, `e_lfanew`, optional-header type and length, section count, image/header sizes, and the complete section table before reading fields. Range checks use subtraction before addition.
-- The fingerprint contains the PE timestamp, `SizeOfImage`, checksum, and SHA-256 of the entire file. No fingerprint is embedded or fabricated.
+- The fingerprint contains the PE timestamp, `SizeOfImage`, checksum, and SHA-256 of the entire on-disk executable. It identifies file contents only; it does not authenticate the loaded image or any in-memory patch-site bytes. No fingerprint is embedded or fabricated.
 - A structurally valid but not approved executable reports `UnrecognizedBuild`; file or PE inspection failures report `InspectionFailed`. There are currently no approved builds, so no game behavior is enabled.
 
 ## Tests and limits
