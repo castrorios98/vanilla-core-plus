@@ -49,3 +49,9 @@ typedef struct VcpCompatApi {
 typedef uint32_t (VCP_COMPAT_CALL *VcpCompatAttach)(
     const VcpCompatApi*, uint32_t owner, uint32_t site);
 typedef uint32_t (VCP_COMPAT_CALL *VcpCompatDetach)(uint32_t site);
+
+static inline int vcpCompatApiUsable(const VcpCompatApi* api) {
+    return api && api->version == VCP_COMPAT_VERSION && api->size >= sizeof(VcpCompatApi) &&
+           (api->sites & VCP_COMPAT_ALL_SITES) == VCP_COMPAT_ALL_SITES &&
+           api->generation && api->host && api->subscribe && api->unsubscribe && api->trace;
+}

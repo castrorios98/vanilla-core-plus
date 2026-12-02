@@ -27,6 +27,10 @@ void VCP_COMPAT_CALL record(void* context, std::uint32_t, std::uint64_t,
     ++trace.count;
 }
 
+void legacyNotify(void* context, Tick tick) noexcept {
+    record(context, VCP_COMPAT_TICK, tick.epoch, tick.sequence);
+}
+
 struct Reentrant {
     Coordinator& coordinator;
     VcpCompatToken token{};
@@ -56,6 +60,15 @@ int main() {
 
     Trace trace;
     Consumer high{trace, 20}, low{trace, 10};
+    TickBroker legacy(7);
+    Subscription legacyHigh{}, legacyLow{};
+    CHECK(legacy.subscribe(20, legacyNotify, &high, legacyHigh) == TickResult::Ok);
+    CHECK(legacy.subscribe(10, legacyNotify, &low, legacyLow) == TickResult::Ok);
+    CHECK(legacy.dispatch({1, 1}) == TickResult::Ok);
+    CHECK(trace.count == 2 && trace.order[0] == 20 && trace.order[1] == 10);
+    CHECK(legacy.unsubscribe(legacyHigh) == TickResult::Ok);
+    CHECK(legacy.unsubscribe(legacyLow) == TickResult::Ok && legacy.close() == TickResult::Ok);
+    trace = {};
     VcpCompatToken highToken{}, lowToken{}, otherSite{};
     CHECK(provider.subscribe(VCP_COMPAT_TICK, 20, record, &high, highToken) == Result::Ok);
     CHECK(provider.subscribe(VCP_COMPAT_TICK, 10, record, &low, lowToken) == Result::Ok);
@@ -99,6 +112,9 @@ int main() {
     CHECK(trace.count == 5);
     CHECK(provider.subscribe(VCP_COMPAT_RADAR_MINIMAP, 10, record, &low, untouched) ==
           Result::Conflict);
+    observed = expected;
+    CHECK(provider.publish(VCP_COMPAT_TICK, {2, 2}) == Result::Conflict);
+    observed = foreign;
     CHECK(provider.unsubscribe(highToken) == Result::Ok);
     CHECK(provider.unsubscribe(lowToken) == Result::Ok);
     CHECK(provider.unsubscribe(otherSite) == Result::Ok);

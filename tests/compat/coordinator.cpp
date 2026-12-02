@@ -26,14 +26,7 @@ Discovery discover(const VcpCompatApi* first, const VcpCompatApi* second) noexce
     if (first && second) return Discovery::Ambiguous;
     const auto* candidate = first ? first : second;
     if (!candidate) return Discovery::Absent;
-    if (candidate->version != VCP_COMPAT_VERSION ||
-        candidate->size < sizeof(VcpCompatApi) ||
-        (candidate->sites & VCP_COMPAT_ALL_SITES) != VCP_COMPAT_ALL_SITES ||
-        !candidate->generation || !candidate->host || !candidate->subscribe ||
-        !candidate->unsubscribe || !candidate->trace) {
-        return Discovery::Incompatible;
-    }
-    return Discovery::Available;
+    return vcpCompatApiUsable(candidate) ? Discovery::Available : Discovery::Incompatible;
 }
 
 Coordinator::Coordinator(SiteLedger& ledger, std::uint64_t generation,
