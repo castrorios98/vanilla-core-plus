@@ -1,0 +1,19 @@
+name: Windows x86 CI
+
+on:
+  push:
+    branches: [main, core-001]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Win32
+        run: cmake -S . -B build -A Win32 -DBUILD_TESTING=ON -DVCP_BUILD_ASI=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure

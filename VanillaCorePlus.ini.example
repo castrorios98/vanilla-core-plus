@@ -1,0 +1,10 @@
+; The foundation has no gameplay hooks. Active modes are parsed but not acted on.
+[Modules]
+Diagnostics = diagnostic
+Visibility = disabled
+Streaming = disabled
+Limits = disabled
+FramePacing = disabled
+
+[Diagnostics]
+FrameTimeWindow = 1200

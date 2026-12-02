@@ -29,4 +29,22 @@ Preserve original visual identity and gameplay through a lightweight, modular, c
 GTA SA 1.0 US, Windows x86, 1920x1080 at 30 FPS, modest GPU and HDD storage. Performance claims require measured evidence.
 
 ## Status
-Planning only. No working ASI or validated compatibility or performance claims yet.
+The initial C++17 foundation and Windows x86 CI are in place. The ASI entry point is intentionally inert: it performs no game initialization, reads no process memory, and installs no hooks or patches. Core utilities have portable unit tests. No executable fingerprint has been approved, so no game build is currently admitted; compatibility and performance claims remain unvalidated.
+
+## Build and tests
+
+```powershell
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+For the Windows x86 ASI, use a Visual Studio developer environment:
+
+```powershell
+cmake -S . -B build -A Win32 -DBUILD_TESTING=ON -DVCP_BUILD_ASI=ON
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+See [CORE-001 implementation notes](docs/core-001.md) for safety limits and rollback. See the [upstream audit](docs/research-001-upstream-audit.md) for pinned revisions, licenses, and compatibility findings.
