@@ -102,6 +102,24 @@ void testConfigParser() {
     const auto invalidWindow = vcp::parseConfig(
         "[Core]\nSchemaVersion=1\n[Diagnostics]\nFrameTimeWindow=3601\n");
     CHECK(invalidWindow.error == vcp::ConfigError::InvalidValue);
+    // A rejected config must never return partially enabled modules or settings.
+    const std::string stagedPrefix =
+        "[Core]\nSchemaVersion=1\n[Modules]\nStreaming=active\n"
+        "[Diagnostics]\nFrameTimeWindow=1200\n";
+    const vcp::Config defaults{};
+    for (const std::string suffix : {std::string("Unknown=1\n"),
+                                    std::string("[Invalid]\n"),
+                                    std::string("FrameTimeWindow=9999\n"),
+                                    std::string(257, 'x'),
+                                    std::string("x\0y", 3)}) {
+        const auto rejected = vcp::parseConfig(stagedPrefix + suffix);
+        CHECK(!static_cast<bool>(rejected));
+        CHECK(rejected.config.modules == defaults.modules);
+        CHECK(rejected.config.frame_time_window == defaults.frame_time_window);
+    }
+    const auto missingAfterActive = vcp::parseConfig("[Modules]\nStreaming=active\n");
+    CHECK(missingAfterActive.error == vcp::ConfigError::MissingSchemaVersion);
+    CHECK(missingAfterActive.config.modules == defaults.modules);
     const auto minimumWindow = vcp::parseConfig(
         "[Core]\nSchemaVersion=1\n[Diagnostics]\nFrameTimeWindow=30\n");
     CHECK(static_cast<bool>(minimumWindow));
@@ -243,6 +261,22 @@ void testFrameTimeWindow() {
     CHECK(stats.over_100_ms == 1);
 
     window.clear();
+    CHECK(window.snapshot().sample_count == 0);
+    CHECK(window.capacity() == 300);
+    CHECK(window.record(1000.0 / 30.0));
+    CHECK(window.snapshot().over_33_333_ms == 0);
+    CHECK(!window.configure(29));
+    CHECK(!window.configure(3601));
+    CHECK(window.snapshot().sample_count == 1);
+    CHECK(window.configure(30));
+    CHECK(window.snapshot().sample_count == 0);
+    for (int i=1; i<=35; ++i) CHECK(window.record(static_cast<double>(i)));
+    CHECK(window.snapshot().sample_count == 30);
+    CHECK(window.snapshot().median_ms == 20.0);
+    CHECK(window.snapshot().p99_ms == 35.0);
+    CHECK(window.configure(30));
+    CHECK(window.snapshot().sample_count == 30);
+    CHECK(window.configure(3600));
     CHECK(window.snapshot().sample_count == 0);
 }
 

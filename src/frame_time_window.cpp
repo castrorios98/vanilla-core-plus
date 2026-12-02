@@ -13,13 +13,22 @@ std::size_t percentileIndex(double percentile, std::size_t count) noexcept {
 
 } // namespace
 
+bool FrameTimeWindow::configure(std::size_t capacity) noexcept {
+    if (capacity < 30 || capacity > kCapacity) return false;
+    if (capacity != capacity_) {
+        capacity_ = capacity;
+        clear();
+    }
+    return true;
+}
+
 bool FrameTimeWindow::record(double milliseconds) noexcept {
     if (!std::isfinite(milliseconds) || milliseconds <= 0.0) {
         return false;
     }
     samples_[next_] = milliseconds;
-    next_ = (next_ + 1) % kCapacity;
-    if (count_ < kCapacity) {
+    next_ = (next_ + 1) % capacity_;
+    if (count_ < capacity_) {
         ++count_;
     }
     return true;
@@ -40,7 +49,7 @@ FrameTimeStats FrameTimeWindow::snapshot() const noexcept {
 
     for (std::size_t index = 0; index < count_; ++index) {
         const auto sample = samples_[index];
-        stats.over_33_333_ms += sample > 33.333 ? 1U : 0U;
+        stats.over_33_333_ms += sample > (1000.0 / 30.0) ? 1U : 0U;
         stats.over_50_ms += sample > 50.0 ? 1U : 0U;
         stats.over_100_ms += sample > 100.0 ? 1U : 0U;
     }

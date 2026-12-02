@@ -83,6 +83,7 @@ ModuleMode Config::mode(ModuleId module) const noexcept {
 
 ConfigParseResult parseConfig(std::string_view text) noexcept {
     ConfigParseResult result{};
+    Config staged{};
     if (text.size() > kMaxInputBytes) {
         result.error = ConfigError::InputTooLarge;
         return result;
@@ -183,7 +184,7 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
                 }
             }
         } else if (section == Section::Modules) {
-            error = setModule(result.config, key, value, moduleKeysSeen);
+            error = setModule(staged, key, value, moduleKeysSeen);
         } else if (key != "FrameTimeWindow") {
             error = ConfigError::UnknownKey;
         } else if (frameTimeWindowSeen) {
@@ -197,7 +198,7 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
                 parsedValue < 30 || parsedValue > 3600) {
                 error = ConfigError::InvalidValue;
             } else {
-                result.config.frame_time_window = parsedValue;
+                staged.frame_time_window = parsedValue;
                 frameTimeWindowSeen = true;
             }
         }
@@ -213,6 +214,7 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
         result.error = ConfigError::MissingSchemaVersion;
         return result;
     }
+    result.config = staged;
     return result;
 }
 
