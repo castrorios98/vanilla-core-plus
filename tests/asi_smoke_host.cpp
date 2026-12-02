@@ -25,7 +25,7 @@ Function loadExport(HMODULE module, const char* name) noexcept {
 
 } // namespace
 
-int cycle(const wchar_t* path) {
+int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
     const auto module = LoadLibraryW(path);
     if (module == nullptr) {
         std::cerr << "LoadLibraryW failed: " << GetLastError() << '\n';
@@ -43,8 +43,7 @@ int cycle(const wchar_t* path) {
     }
 
     const auto not_run = static_cast<std::uint32_t>(vcp::BootstrapStatus::NotRun);
-    const auto unrecognized =
-        static_cast<std::uint32_t>(vcp::BootstrapStatus::UnrecognizedBuild);
+    const auto terminal = static_cast<std::uint32_t>(expected);
     char log_message[160]{};
     if (get_status() != not_run || get_log(log_message, sizeof(log_message)) != 0) {
         std::cerr << "ASI initialization ran during LoadLibrary.\n";
@@ -60,9 +59,8 @@ int cycle(const wchar_t* path) {
         caller.join();
     }
 
-    if (get_status() != unrecognized) {
-        std::cerr << "Host PE inspection did not produce the expected "
-                     "read-only unknown-build status.\n";
+    if (get_status() != terminal) {
+        std::cerr << "Host inspection did not produce the expected terminal status.\n";
         FreeLibrary(module);
         return 5;
     }
@@ -80,7 +78,10 @@ int cycle(const wchar_t* path) {
         FreeLibrary(module);return 7;
     }
     initialize();
-    if(get_status()!=unrecognized || get_log(log_message,sizeof(log_message))!=message_length){
+    char repeatedLog[160]{};
+    if (get_status() != terminal ||
+        get_log(repeatedLog, sizeof(repeatedLog)) != message_length ||
+        std::strcmp(log_message, repeatedLog) != 0) {
         FreeLibrary(module);return 8;
     }
     if(!FreeLibrary(module))return 9;
@@ -88,12 +89,17 @@ int cycle(const wchar_t* path) {
 }
 
 int wmain(int argc,wchar_t** argv){
-    if(argc!=2)return 1;
+    if(argc!=3)return 1;
+    using vcp::BootstrapStatus;
+    if (const int failure = cycle(argv[2], BootstrapStatus::InspectionFailed)) {
+        return failure;
+    }
+    std::cout << "Injected read failure remained terminal after repeated initialization\n";
     DWORD before=0,after=0;
-    if(const int warm=cycle(argv[1]))return warm;
+    if(const int warm=cycle(argv[1], BootstrapStatus::UnrecognizedBuild))return warm;
     if(!GetProcessHandleCount(GetCurrentProcess(),&before))return 10;
     for(int i=0;i<20;++i){
-        if(const int result=cycle(argv[1]))return result;
+        if(const int result=cycle(argv[1], BootstrapStatus::UnrecognizedBuild))return result;
     }
     if(!GetProcessHandleCount(GetCurrentProcess(),&after))return 11;
     std::cout<<"20 load/init/unload cycles after warmup; handles before="<<before<<", after="<<after<<'\n';

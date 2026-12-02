@@ -9,3 +9,9 @@ Instrucciones del Hub, WORKFLOW, TASKS, PROJECTS y protocolo pre-GTA de Core rev
 ## Checkpoint 1 · Release portable y advertencias
 
 El job Linux portable fija `CMAKE_BUILD_TYPE=Release`. Los cuatro jobs pasan `--no-tests=error` a CTest y el workflow incluye la rama de endurecimiento. CMake usa la misma política de advertencias estrictas para los objetivos existentes, incluido el broker y los tres binarios del host interop. Las comprobaciones de pruebas siguen activas con NDEBUG. Se revisó el diff. MSVC Win32 Release compiló los objetivos afectados con `--parallel 1`, y `vcp_tick_tests` y `vcp_interop_host` pasaron (2/2, salida 0). El contraste Linux queda para la matriz del último cambio funcional. Siguiente: inyección de fallos de archivos y bootstrap aislados.
+
+## Checkpoint 2 · Lectura, asignación, tamaño e inicialización
+
+Se extrajo el algoritmo de lectura acotada a un encabezado interno para ejercitarlo con un lector inyectado. El adaptador Win32 conserva apertura de solo lectura, RAII, tope de 32 MiB, bloques de 64 KiB y verificación de EOF y tamaño final. La API y el DllMain no cambian. Se probaron tamaño ausente, cero, límite y límite+1, asignación fallida, fallo tras el primer bloque, EOF temprano, recuento imposible, fallo/bytes en EOF y tamaño final cambiado o indisponible. Los casos previos con archivos reales se conservaron.
+
+Una DLL de pruebas separada compila el mismo punto de entrada con un inspector que falla en la primera llamada y tendría éxito si se lo reintentara. Ocho inicializadores y la repetición mantienen InspectionFailed y su diagnóstico. El ASI distribuible conserva el inspector real y no incluye esa inyección. Se revisó el diff. MSVC Win32 Release con un job y CTest dirigido pasaron ambos grupos (2/2, salida 0). Siguiente: guardas de hilo y recuperación de clientes.
