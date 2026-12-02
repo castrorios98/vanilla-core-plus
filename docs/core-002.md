@@ -31,9 +31,10 @@ diagnostic allocation.
 
 The suite adds range overlap/containment, arithmetic boundaries, invalid
 identifiers, concurrent duplicate reservations, schema/inline-comment/BOM/
-CRLF validation, and exact input/line limits. Portable Linux and Windows x86
-CI compile and run the test executable. CI results are recorded after the
-branch workflow completes.
+CRLF validation, and exact input/line limits. Commit
+[`f2689b337c8a9b2ebec5eb4b2b3c8a2e0cdb6014`](https://github.com/castrorios98/vanilla-core-plus/commit/f2689b337c8a9b2ebec5eb4b2b3c8a2e0cdb6014)
+passed both CI jobs in [run 46798396234](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46798396234):
+portable Linux (CTest 1/1) and Windows MSVC x86 (CTest 1/1).
 
 ## Limitations
 
