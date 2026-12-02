@@ -13,10 +13,13 @@ constexpr bool sameSubscription(Subscription a,Subscription b) noexcept {
 }
 using TickCallback = void(*)(void*,Tick) noexcept;
 enum class TickResult { Ok, Invalid, Duplicate, Full, Busy, Stale, Missing, Closed, Exhausted };
+enum class TickOrder { Registration, Owner };
 class TickBroker {
 public:
     static constexpr std::size_t capacity=16;
-    explicit TickBroker(std::uint64_t provider) noexcept : provider_(provider) {}
+    explicit TickBroker(std::uint64_t provider,
+                        TickOrder order = TickOrder::Registration) noexcept
+        : provider_(provider), order_(order) {}
     TickBroker(const TickBroker&)=delete;
     TickBroker& operator=(const TickBroker&)=delete;
     TickResult subscribe(std::uint32_t owner,TickCallback fn,void* context,Subscription& out) noexcept;
@@ -27,6 +30,7 @@ public:
 private:
     struct Entry { std::uint32_t owner=0; TickCallback fn=nullptr; void* context=nullptr; Subscription token{}; };
     const std::uint64_t provider_;
+    const TickOrder order_;
     std::uint64_t next_=1;
     std::array<Entry,capacity> entries_{};
     std::size_t count_=0;

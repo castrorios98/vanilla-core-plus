@@ -9,7 +9,15 @@ TickResult TickBroker::subscribe(std::uint32_t owner,TickCallback fn,void* conte
     if(count_==capacity)return TickResult::Full;
     if(next_==std::numeric_limits<std::uint64_t>::max())return TickResult::Exhausted;
     const Subscription token{provider_,next_++};
-    entries_[count_++]={owner,fn,context,token};
+    auto position = count_;
+    if (order_ == TickOrder::Owner) {
+        while (position > 0 && entries_[position - 1].owner > owner) {
+            entries_[position] = entries_[position - 1];
+            --position;
+        }
+    }
+    entries_[position] = {owner, fn, context, token};
+    ++count_;
     out=token;
     return TickResult::Ok;
 }

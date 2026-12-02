@@ -95,6 +95,17 @@ if(BUILD_TESTING AND WIN32)
     set_tests_properties(vcp_interop_host PROPERTIES TIMEOUT 60)
 endif()
 
+# The COMPAT-001 coordinator deals only with synthetic site byte arrays.
+if(BUILD_TESTING)
+    add_library(vcp_compat_fixture STATIC tests/compat/coordinator.cpp)
+    target_link_libraries(vcp_compat_fixture PUBLIC vcp_core Threads::Threads)
+    vcp_enable_warnings(vcp_compat_fixture)
+    add_executable(vcp_compat_tests tests/compat/coordinator_tests.cpp)
+    target_link_libraries(vcp_compat_tests PRIVATE vcp_compat_fixture)
+    vcp_enable_warnings(vcp_compat_tests)
+    add_test(NAME vcp_compat_tests COMMAND vcp_compat_tests)
+endif()
+
 if(BUILD_TESTING)
     add_executable(vcp_boot_tests tests/bootstrap_tests.cpp)
     target_link_libraries(vcp_boot_tests PRIVATE vcp_core)
