@@ -18,7 +18,7 @@ Mod Loader is not treated as an ASI bootstrapper. At source revision [`c44a5bdbf
 
 Portable tests include SHA-256 known-answer vectors and synthetic PE32 fixtures for accepted headers, truncated input, invalid signatures, unsupported machines and optional headers, invalid section counts, and truncated section tables. Windows x86 CI additionally starts a short-lived host process, loads the built `.asi`, checks that loading did not initialize it, invokes the export concurrently, validates the read-only unknown-build result and bounded diagnostic, and unloads the module.
 
-At code commit [`ccc0786e23bd92df77fabb95425e9d23f12d00b9`](https://github.com/castrorios98/vanilla-core-plus/commit/ccc0786e23bd92df77fabb95425e9d23f12d00b9), [Actions run 46799207946](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46799207946) passed: Linux CTest 1/1 and Windows MSVC x86 CTest 2/2 (`vcp_asi_load_unload` and `vcp_core_tests`).
+At code commit [`3c563a161b95b60c2401acdab77ff4d168775346`](https://github.com/castrorios98/vanilla-core-plus/commit/3c563a161b95b60c2401acdab77ff4d168775346), [Actions run 46799819598](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46799819598) passed: Linux CTest 1/1 and Windows MSVC x86 CTest 2/2 (`vcp_asi_load_unload` and `vcp_core_tests`). This run covers the malformed/truncated PE boundary cases in the current code.
 
 These are API and source-contract checks, not an in-game test with an installed Ultimate ASI Loader or a genuine GTA executable. They do not prove compatibility with a specific released loader binary or game build. There is no process-memory access, hook, patch, thread creation by the ASI, or game initialization.
 
