@@ -58,3 +58,9 @@ Handles antes de cargar: 67–68; después de armar: 138–140; tras disparar: 1
 Con `LoadPlugins=1` los tres procesos salieron con código 0, sin stderr ni timeout (89, 87 y 87 ms). Cada run detectó Core ausente antes del disparo y cargado después desde `scripts`, con las tres exportaciones. El host nunca llamó `InitializeASI`. El estado fue `UnrecognizedBuild` y el diagnóstico acotado quedó idéntico tras repetir `Sleep`. Los tres logs registraron un disparo y una carga de Core, sin arranque bajo loader lock. No cambiaron los hashes de entrada.
 
 El log reveló en los tres positivos un intento adicional de UAL de abrir `modloader\\modloader.asi` (error Win32 126); no se cargó. El entorno de prueba aún heredaba un extra del loader aunque no tenía ese plugin. La comparación de recursos inicial no se toma como el contraste limpio. Siguiente: fijar explícitamente la lista extra vacía solo en el INI del host y repetir ambos controles con el mismo host y binarios.
+
+## Checkpoint 9 · Corrección del fixture y negativo repetido
+
+La [configuración upstream fijada](https://github.com/ThirteenAG/Ultimate-ASI-Loader/blob/3444a8a9be09f1d7da2a215e5619849007bac18c/source/loader/core/loader.hpp#L43) predetermina `modloader\\modloader.asi` en la lista extra. Se añadió `LoadExtraPlugins=` únicamente al INI de prueba. No se alteraron el host, Core, UAL ni los controles del sistema. Un primer comando de repetición tuvo un error de sintaxis en el envoltorio PowerShell antes de lanzar ningún proceso; se corrigió el comando y se mantuvieron los mismos criterios.
+
+Tres negativos con la configuración corregida: **3/3**, salidas 0 y sin stderr ni timeout (125, 85 y 83 ms). Cada log confirmó UAL 10.1.0 Win32, un disparo por Sleep, finalización y ausencia de carga de Core, errores o plugin extra. Los hashes de entrada permanecieron iguales. Siguiente: positivo con el mismo INI y `LoadPlugins=1`.
