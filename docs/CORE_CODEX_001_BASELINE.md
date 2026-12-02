@@ -14,3 +14,7 @@ Alcance: diagnóstico y documentación. Estado pre-GTA: **no aprobado**.
 ## Checkpoint 2 · Error TLS en Git directo
 
 Con el permiso de red concedido, el primer intento de `git clone` terminó con código 128 y `schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS (0x8009030e)`. La carpeta de trabajo se creó, pero no se obtuvo un checkout ni se ejecutaron pruebas. Próximo paso: reintentar Git HTTPS con su backend OpenSSL para esta operación y verificación de certificados activa.
+
+## Checkpoint 3 · Checkout exacto obtenido
+
+`git clone` y `git fetch` funcionaron con `http.sslBackend=openssl` y `http.sslVerify=true` aplicados a cada comando. No se guardaron cambios de configuración de Git ni se desactivó la validación TLS. Se verificaron localmente ambas referencias remotas y que la rama local `codex/core-003-baseline` tiene el HEAD autorizado `d09cfd67a126b0585bcab499ce06e668bd80b714` con árbol limpio. El checkout está en `work/core-003-baseline/source`. Próximo paso: revisar la configuración y ejecutar las pruebas existentes.
