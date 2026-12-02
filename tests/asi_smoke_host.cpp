@@ -11,6 +11,7 @@ namespace {
 
 using InitializeAsi = void(__cdecl*)();
 using GetBootstrapStatus = std::uint32_t(__cdecl*)();
+using GetBootstrapLog = std::uint32_t(__cdecl*)(char*, std::uint32_t);
 
 template <typename Function>
 Function loadExport(HMODULE module, const char* name) noexcept {
@@ -39,7 +40,8 @@ int wmain(int argc, wchar_t** argv) {
     const auto initialize = loadExport<InitializeAsi>(module, "InitializeASI");
     const auto get_status =
         loadExport<GetBootstrapStatus>(module, "VcpGetBootstrapStatus");
-    if (initialize == nullptr || get_status == nullptr) {
+    const auto get_log = loadExport<GetBootstrapLog>(module, "VcpGetBootstrapLog");
+    if (initialize == nullptr || get_status == nullptr || get_log == nullptr) {
         std::cerr << "Required ASI exports were not found.\n";
         FreeLibrary(module);
         return 3;
@@ -48,7 +50,8 @@ int wmain(int argc, wchar_t** argv) {
     const auto not_run = static_cast<std::uint32_t>(vcp::BootstrapStatus::NotRun);
     const auto unrecognized =
         static_cast<std::uint32_t>(vcp::BootstrapStatus::UnrecognizedBuild);
-    if (get_status() != not_run) {
+    char log_message[160]{};
+    if (get_status() != not_run || get_log(log_message, sizeof(log_message)) != 0) {
         std::cerr << "ASI initialization ran during LoadLibrary.\n";
         FreeLibrary(module);
         return 4;
@@ -67,6 +70,13 @@ int wmain(int argc, wchar_t** argv) {
                      "read-only unknown-build status.\n";
         FreeLibrary(module);
         return 5;
+    }
+    const auto message_length = get_log(log_message, sizeof(log_message));
+    if (message_length == 0 ||
+        std::strlen(log_message) != static_cast<std::size_t>(message_length)) {
+        std::cerr << "Bounded bootstrap log was not available.\n";
+        FreeLibrary(module);
+        return 6;
     }
 
     FreeLibrary(module);

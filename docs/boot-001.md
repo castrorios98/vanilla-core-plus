@@ -8,7 +8,7 @@ Mod Loader is not treated as an ASI bootstrapper. At source revision [`c44a5bdbf
 
 ## Inspection behavior
 
-- `InitializeASI` runs at most once even if called concurrently. `DllMain` only disables thread notifications.
+- `InitializeASI` runs at most once even if called concurrently. `DllMain` only disables thread notifications. The callback stores one fixed-size diagnostic in the existing in-memory bounded log; `VcpGetBootstrapLog` copies it into a caller-provided bounded buffer. It writes no files.
 - The process executable path comes from `GetModuleFileNameW(nullptr, ...)`. The executable is opened read-only with sharing enabled, mapped read-only, and limited to 32 MiB and 1023 path characters.
 - The PE32 parser accepts only i386 images and validates DOS/NT signatures, `e_lfanew`, optional-header type and length, section count, image/header sizes, and the complete section table before reading fields. Range checks use subtraction before addition.
 - The fingerprint contains the PE timestamp, `SizeOfImage`, checksum, and SHA-256 of the entire file. No fingerprint is embedded or fabricated.
@@ -16,7 +16,7 @@ Mod Loader is not treated as an ASI bootstrapper. At source revision [`c44a5bdbf
 
 ## Tests and limits
 
-Portable tests include SHA-256 known-answer vectors and synthetic PE32 fixtures for accepted headers, truncated input, invalid signatures, unsupported machines and optional headers, invalid section counts, and truncated section tables. Windows x86 CI additionally starts a short-lived host process, loads the built `.asi`, checks that loading did not initialize it, invokes the export concurrently, validates the read-only unknown-build result, and unloads the module.
+Portable tests include SHA-256 known-answer vectors and synthetic PE32 fixtures for accepted headers, truncated input, invalid signatures, unsupported machines and optional headers, invalid section counts, and truncated section tables. Windows x86 CI additionally starts a short-lived host process, loads the built `.asi`, checks that loading did not initialize it, invokes the export concurrently, validates the read-only unknown-build result and bounded diagnostic, and unloads the module.
 
 These are API and source-contract checks, not an in-game test with an installed Ultimate ASI Loader or a genuine GTA executable. They do not prove compatibility with a specific released loader binary or game build. There is no process-memory access, hook, patch, thread creation by the ASI, or game initialization.
 
