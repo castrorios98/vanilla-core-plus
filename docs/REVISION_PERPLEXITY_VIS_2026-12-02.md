@@ -1,0 +1,13 @@
+# VIS-002 — revisión del informe Perplexity (2026-12-02, Costa Rica)
+Base 341d6ebaff0ba24d460f296728145bd2c8870acd. Informe recibido por chat; el agente no accedió al repo ni a VIS-002/RESEARCH-001. Aceptación parcial documental; no código ni pruebas nuevas. Contraste con docs/vis-002-project2dfx.md y research-001/docs/research-001-upstream-audit.md.
+
+## Decisiones
+- Conservar separación entre transparencia, pérdida de definición, aparición brusca y desaparición; considerar LOD nativo, culling, alpha/orden de render, streaming y niebla como hipótesis alternativas, no causas demostradas.
+- Priorizar el A/B ya definido en VIS-002. El propietario reportó SALodLights.asi, SALodLights.cfg y LIGHTS.DistantTraffic=2. Código Project2DFX fijado en 0d16c6b documenta simulación de vehículos distantes y fade por distancia/FOV y proximidad a vehículos reales. No atribuir aún el síntoma a Project2DFX; versión instalada y reproducción pendientes.
+- No desinstalar mods ni cambiar varias variables; primera comparación 2 (Vehicles) frente a 1 (Lights), conservar todas las demás opciones, restaurar cfg exacto. Escenas originales cerca de Well Stacked Pizza/Reece's, 04:54 y 05:15, BMX, 1080p/30 FPS. Consultar protocolo VIS-002 para detalles.
+- Los rangos generales de draw distance citados para objetos no son umbrales de vehículos; no trasladarlos al código. Símbolos de GTA Reversed citados por el agente son candidatos a contrastar con 1.0 US; RESEARCH-001 documenta que el ejecutable Compact de GTA Reversed difiere. No asumir direcciones/ABI o valores de ms_lodDistScale a partir de SkyGfxDE; corroborar fuente y versión. No copiar código ni importar dependencias.
+- No aceptar estimaciones de coste/riesgo del agente como mediciones. No ajustar umbrales vehiculares ni distancias globales todavía. Primero distinguir proxies de vehículos reales; si persiste el síntoma, estudiar ruta nativa y diseñar telemetría acotada. Diagnóstico que observe causa de descarte o VRAM requiere evidencia de puntos de observación y método de medición, no suponer que existe un estado único LOD por vehículo.
+- Toda instrumentación de Core queda bloqueada hasta puertas secuenciales del protocolo pre-GTA, identidad exacta y autorización del propietario. A/B de configuración existente no requiere instalar Core. No nuevos hooks ni escrituras, ni afirmaciones de FPS.
+
+## Próximo paso
+Esperar evidencia visual controlada de VIS-002; avanzar integración CORE-002/BOOT-001 por separado. No solicitar otra investigación amplia a Perplexity sin evidencia nueva. Reservar consulta puntual sobre ruta de visibilidad/alpha nativa si persiste el defecto. Ninguna fusión, prueba nueva ni cambio funcional.
