@@ -30,3 +30,23 @@ Se configuró el SHA exacto con CMake y CTest 3.31.6-msvc6, MSVC 19.44.35230.0, 
 | vcp_parser_mutation_tests | Aprobada | Aprobada |
 
 **Release 8/8 (1,28 s)** y **Debug 8/8 (0,57 s)**, ambas con salida 0. Cada host registró 20 ciclos medidos tras calentamiento, con 71 handles antes y después. Las dos DLL sintéticas aprobaron en ambos órdenes, con desregistro, recarga y rechazo de duplicados. Se ejecutaron 8.192 mutaciones y 512 truncamientos de PE por configuración, semilla `C0DEC003`, con 404 PE y 42 INI aceptados en cada ejecución. El checkout siguió limpio. Los tiempos incluyen el arranque de las pruebas y no son mediciones de rendimiento del juego. Siguiente: comprobar artefactos y contrastar con Actions.
+
+## Checkpoint 4 · Artefactos y Actions
+
+`dumpbin /headers` confirmó PE32 i386 (Magic 0x10B, Machine 0x014C) en el ASI, los dos hosts y las dos DLL sintéticas de cada configuración. `dumpbin /exports` confirmó exactamente `InitializeASI`, `VcpGetBootstrapLog` y `VcpGetBootstrapStatus` en ambos ASI. `dumpbin /dependents` identificó KERNEL32 y los runtimes de MSVC/UCRT; Debug usa `MSVCP140D.dll`, `VCRUNTIME140D.dll` y `ucrtbased.dll`.
+
+| ASI local | SHA-256 |
+|---|---|
+| Release | `333a066d4fa9bc18a933f2901458853f541ae60961b05468c0964325a65f32e2` |
+| Debug | `091ba32e0671988d98b1e9ddd66dc9a1c0766f8f603142a33289759663c175b9` |
+
+[Actions 46964271885](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46964271885) concluyó con éxito. Los cuatro logs muestran checkout del SHA exacto. Se verificaron los recuentos y nombres contra los resultados locales.
+
+| Job | Resultado verificado en su log |
+|---|---|
+| [MSVC Win32 Release](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46964271885/job/143760647333) | 8/8, mismos nombres que local |
+| [MSVC Win32 Debug](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46964271885/job/143760646304) | 8/8, mismos nombres que local |
+| [C++17 portable](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46964271885/job/143760647413) | 5/5 |
+| [Linux ASan/UBSan](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46964271885/job/143760647221) | 5/5 |
+
+Actions no publicó artefactos. Los hashes identifican los ASI de esta compilación local y no se pudieron comparar con binarios de CI. Los logs Linux verifican resultados de CI, no ejecuciones locales. Siguiente: revisión estática y brechas del protocolo.
