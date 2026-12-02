@@ -1,0 +1,7 @@
+# Validación focalizada de CORE-REVIEW-001
+
+Informe Claude c50587f2; adenda 35106531. Comparaciones GitHub de los SHA originales con las cuatro ramas actuales: boot-001 32757d8e, core-001 b0dec1f6, core-002 e5305fe6, vis-002 5c60fe54; cada una exactamente un commit por delante, cero detrás, único archivo añadido AGENTS.md. Conservar SHA originales como evidencia histórica. 
+
+Lectura independiente: boot-001 patch_registry.cpp compara dirección inicial; core-002 usa rangos semiabiertos y validación de longitud. Los asi_entry.cpp confirman bootstrap real de identificación en boot y DllMain mínimo en core. Boot inspecciona archivo mapeado en disco, no bytes cargados; no hay escritura de juego ni allowlist aprobada. Config.cpp modifica result.config antes de terminar, incluso antes de confirmar SchemaVersion; devuelve estado parcial en error. Config por defecto tiene Diagnostics=Diagnostic, demás Disabled; exigir candidato transaccional y comprobar resultado antes de activar. FrameTimeWindow usa 33.333 frente a 1000/30 y capacidad fija; corregir semántica y añadir fronteras antes de medir. No asumir que sort sea cuello de botella sin medición. 
+
+[CORE-003 issue #8](https://github.com/castrorios98/vanilla-core-plus/issues/8): integración independiente desde core-002, preservando ambas suites y endurecimiento; etapas acotadas; bytes esperados y reversión antes de cualquier parche; sin hooks ni escrituras GTA. No merge. No compilación, CI ni GTA ejecutados en esta validación; demás riesgos del informe no revisados individualmente.
