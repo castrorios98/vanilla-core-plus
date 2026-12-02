@@ -41,5 +41,45 @@ int main(){
     one.offset=0;CHECK(m.reserve(one,b)==PatchResult::Full);
     for(auto id:ids){CHECK(m.apply(id)==PatchResult::Ok);CHECK(m.revert(id)==PatchResult::Ok);CHECK(m.release(id)==PatchResult::Ok);}
     CHECK(m.image()==image);
+    // All possible partial-apply/compensation failure positions in a 4-byte batch.
+    Site left{};left.offset=20;left.length=2;left.replacement[0]=1;left.replacement[1]=2;
+    Site right=left;right.offset=30;right.replacement[0]=3;right.replacement[1]=4;
+    for(std::size_t fail=0;fail<4;++fail){
+        for(std::size_t undo=0;undo<=fail;++undo){
+            PatchModel tx(image);std::array<PatchModel::Token,PatchModel::capacity> batch{};
+            CHECK(tx.reserve(left,batch[0])==PatchResult::Ok);
+            CHECK(tx.reserve(right,batch[1])==PatchResult::Ok);
+            auto result=tx.applyBatch(batch,2,{fail,undo,PatchModel::noFault,0});
+            if(undo<fail){
+                CHECK(result==PatchResult::Indeterminate && tx.blocked());
+                const auto stopped=tx.image();
+                CHECK(tx.apply(batch[0])==PatchResult::Blocked);
+                CHECK(tx.revert(batch[0])==PatchResult::Blocked);
+                CHECK(tx.release(batch[1])==PatchResult::Blocked);
+                CHECK(tx.reserve(site,b)==PatchResult::Blocked);
+                CHECK(tx.applyBatch(batch,2,{})==PatchResult::Blocked);
+                CHECK(tx.image()==stopped);
+            }else{
+                CHECK(result==PatchResult::RecoveredFailure && !tx.blocked());
+                CHECK(tx.image()==image);
+                CHECK(tx.applyBatch(batch,2,{})==PatchResult::Ok);
+                CHECK(tx.revert(batch[1])==PatchResult::Ok);
+                CHECK(tx.revert(batch[0])==PatchResult::Ok && tx.image()==image);
+            }
+        }
+    }
+    PatchModel tx(image);std::array<PatchModel::Token,PatchModel::capacity> batch{};
+    CHECK(tx.reserve(left,batch[0])==PatchResult::Ok);
+    CHECK(tx.reserve(right,batch[1])==PatchResult::Ok);
+    CHECK(tx.externalChange(30,99));
+    auto original=tx.image();
+    CHECK(tx.applyBatch(batch,2,{})==PatchResult::Mismatch && tx.image()==original);
+    CHECK(tx.externalChange(30,0));
+    auto duplicate=batch;duplicate[1]=duplicate[0];
+    CHECK(tx.applyBatch(duplicate,2,{})==PatchResult::Invalid && tx.image()==image);
+    CHECK(tx.applyBatch(batch,2,{3,PatchModel::noFault,20,99})==PatchResult::Indeterminate);
+    CHECK(tx.blocked() && tx.image()[20]==99 && tx.image()[21]==2 && tx.image()[30]==3);
+    // Untouched external/canary bytes are preserved.
+    CHECK(tx.image()[19]==image[19] && tx.image()[22]==image[22] && tx.image()[31]==image[31]);
     std::cout<<"synthetic patch safety checks passed\n";
 }
