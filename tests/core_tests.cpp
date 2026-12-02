@@ -88,12 +88,12 @@ void testConfigParser() {
         "[Core]\nSchemaVersion=1\n[Modules]\n"
         "Visibility=disabled\nVisibility=active\n");
     CHECK(duplicate.error == vcp::ConfigError::DuplicateKey);
-    CHECK(duplicate.line == 3);
+    CHECK(duplicate.line == 5);
 
     const auto malformed = vcp::parseConfig(
         "[Core]\nSchemaVersion=1\n[Modules\nVisibility=active\n");
     CHECK(malformed.error == vcp::ConfigError::InvalidEntry);
-    CHECK(malformed.line == 1);
+    CHECK(malformed.line == 3);
 
     const auto unknownVersioned = vcp::parseConfig(
         "[Core]\nSchemaVersion=1\n[Modules]\nVisibilty=active\n");
