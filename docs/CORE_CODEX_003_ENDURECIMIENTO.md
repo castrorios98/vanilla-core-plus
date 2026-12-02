@@ -27,3 +27,23 @@ Se revisó el diff. Win32 Release, build serial y `vcp_interop_host` pasaron (1/
 El host calienta ambos módulos con 20 ciclos por módulo y luego mide tres ventanas de 20 ciclos por módulo (60 ciclos medidos por módulo). Cada ciclo comprueba el estado de inicialización y que la región de imagen desaparezca tras FreeLibrary, mediante VirtualQuery dentro del proceso de pruebas. Se mide handles, memoria privada, working set y pico de compromiso en puntos equivalentes, sin módulos cargados ni hilos de prueba activos. El criterio de regresión de handles usa el valor del propio proceso tras calentamiento; cada muestra posterior debe quedar como máximo en esa línea base. Los contadores de memoria son observaciones, sin un umbral global arbitrario; la desaparición del mapeo sí se exige en cada descarga.
 
 Win32 Release compiló en serie y el smoke dirigido pasó (1/1, salida 0): handles 71/71/71/71; memoria privada 1.196.032/1.212.416/1.212.416/1.212.416 bytes. Se revisó el diff. Siguiente: validar todas las pruebas sobre este commit en Win32 Release y Debug y contrastar la matriz Actions.
+
+## Checkpoint 5 · Revalidación local y artefactos
+
+Commit de código probado: `99bc376ec7ab151c21a8b80abed0af9a23f1a303`. Checkout limpio. CMake/CTest 3.31.6-msvc6, MSVC 19.44.35230.0, MSBuild 17.14.60, SDK 10.0.26100.0. Configuración: Visual Studio 17 2022, `-A Win32 -DBUILD_TESTING=ON -DVCP_BUILD_ASI=ON`. Para cada configuración: `cmake --build <build> --config <config> --parallel 1 -- /nodeReuse:false` y `ctest --test-dir <build> -C <config> --no-tests=error --verbose --output-on-failure`. El manifiesto confirmó los mismos ocho nombres en Release y Debug.
+
+| Pruebas registradas | Release | Debug |
+|---|---|---|
+| vcp_asi_load_unload, vcp_host_file_tests, vcp_core_tests, vcp_tick_tests, vcp_interop_host, vcp_boot_tests, vcp_patch_model_tests, vcp_parser_mutation_tests | 8/8, salida 0 | 8/8, salida 0 |
+| Smoke adicional `--repeat until-fail:3` | 3/3, salida 0 | 3/3, salida 0 |
+| Handles tras calentamiento y tres ventanas | 71/71/71/71 | 71/71/71/71 |
+| Memoria privada por muestra (bytes) | 1.167.360 / 1.187.840 / 1.200.128 / 1.200.128 | 1.224.704 / 1.232.896 / 1.232.896 / 1.232.896 |
+
+Se verificaron PE32 i386 y exactamente las tres exportaciones existentes (`InitializeASI`, `VcpGetBootstrapLog`, `VcpGetBootstrapStatus`). Las dependencias corresponden al sistema y al runtime MSVC/UCRT de cada configuración; el ASI no importa la DLL de inyección. El mapeo se liberó en todos los ciclos. Los valores de memoria se estabilizaron en las ventanas observadas y no prueban ausencia de fugas fuera de esta carga.
+
+| ASI local | SHA-256 |
+|---|---|
+| Release | `b223a0c109cd7232660f445fdd27f2e82e939e4027bbc68fb4f456c1fb386a13` |
+| Debug | `890ca8afb73a78c39928353190b7627acde6f2e7246d57882f32a44054e398be` |
+
+Turno local liberado. Siguiente: verificación de [Actions 46982576365](https://github.com/castrorios98/vanilla-core-plus/actions/runs/46982576365) para el commit de código.
