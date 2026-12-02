@@ -29,7 +29,7 @@ Preserve original visual identity and gameplay through a lightweight, modular, c
 GTA SA 1.0 US, Windows x86, 1920x1080 at 30 FPS, modest GPU and HDD storage. Performance claims require measured evidence.
 
 ## Status
-The initial C++17 foundation and Windows x86 CI are in place. The ASI entry point is intentionally inert: it performs no game initialization, reads no process memory, and installs no hooks or patches. Core utilities have portable unit tests. No executable fingerprint has been approved, so no game build is currently admitted; compatibility and performance claims remain unvalidated.
+The C++17 foundation has portable Linux CI and Windows x86 MSVC CI, including an ASI load/init/unload smoke test. `InitializeASI` performs bounded, read-only host PE32 inspection and SHA-256 identification only; it installs no hooks or patches and does not read or modify game memory. No executable fingerprint or supported game build has been approved, so the ASI remains inert for every executable.
 
 ## Build and tests
 
@@ -47,4 +47,4 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-See [CORE-001 implementation notes](docs/core-001.md) for safety limits and rollback. See the [upstream audit](docs/research-001-upstream-audit.md) for pinned revisions, licenses, and compatibility findings.
+See [CORE-001 implementation notes](docs/core-001.md) and [BOOT-001 implementation notes](docs/boot-001.md) for safety limits, loader contract, and rollback. See the [upstream audit](docs/research-001-upstream-audit.md) for pinned revisions, licenses, and compatibility findings.

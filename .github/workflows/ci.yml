@@ -1,13 +1,24 @@
-name: Windows x86 CI
+name: Vanilla Core Plus CI
 
 on:
   push:
-    branches: [main, core-001]
+    branches: [main, core-001, boot-001]
   pull_request:
     branches: [main]
 
 jobs:
-  build-and-test:
+  portable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DBUILD_TESTING=ON -DVCP_BUILD_ASI=OFF
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  windows-x86:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4

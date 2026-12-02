@@ -15,7 +15,9 @@ add_library(vcp_core STATIC
     src/executable_identity.cpp
     src/frame_time_window.cpp
     src/log_buffer.cpp
+    src/pe_image.cpp
     src/patch_registry.cpp
+    src/sha256.cpp
 )
 target_include_directories(vcp_core PUBLIC include)
 
@@ -33,10 +35,21 @@ if(VCP_BUILD_ASI)
         message(FATAL_ERROR "Vanilla Core Plus supports Windows x86 only; configure with -A Win32.")
     endif()
 
-    add_library(VanillaCorePlus SHARED src/asi_entry.cpp)
+    add_library(VanillaCorePlus SHARED
+        src/asi_entry.cpp
+        src/host_executable_win32.cpp
+    )
     target_link_libraries(VanillaCorePlus PRIVATE vcp_core)
     target_compile_options(VanillaCorePlus PRIVATE /W4 /WX /permissive-)
     set_target_properties(VanillaCorePlus PROPERTIES PREFIX "" SUFFIX ".asi")
+
+    if(BUILD_TESTING)
+        add_executable(vcp_asi_smoke_host tests/asi_smoke_host.cpp)
+        target_include_directories(vcp_asi_smoke_host PRIVATE include)
+        target_compile_options(vcp_asi_smoke_host PRIVATE /W4 /WX /permissive-)
+        add_test(NAME vcp_asi_load_unload
+                 COMMAND vcp_asi_smoke_host $<TARGET_FILE:VanillaCorePlus>)
+    endif()
 endif()
 
 if(BUILD_TESTING)
