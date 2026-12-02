@@ -9,3 +9,6 @@ Aplica a todas las IA colaboradoras y toda tarea, incluida una auditoría breve.
 5. Mantener documentación concisa, evitar duplicación y revisar rutinariamente estabilidad, rendimiento, compatibilidad y regresiones. No publicar información privada, secretos o recursos propietarios.
 
 Estas reglas no implican ejecución autónoma ni acceso a herramientas no disponibles. Para agentes sin lectura automática de AGENTS.md, incluir estas instrucciones explícitamente en la asignación.
+
+## Seguridad reforzada de Vanilla Core Plus
+Obligatorio leer y cumplir [PROTOCOLO_VALIDACION_PRE_GTA.md](https://github.com/castrorios98/vanilla-core-plus/blob/main/docs/PROTOCOLO_VALIDACION_PRE_GTA.md) incluso en ramas que no lo contienen. Ningún ASI de Core se prueba en GTA hasta superar las puertas de integración, pruebas portables, host Windows x86, seguridad pertinente, auditoría independiente del candidato y autorización explícita del propietario. Primera prueba solo diagnóstico pasivo en copia respaldada; nunca parches activos como primera prueba. Registrar cada checkpoint de inmediato y bloquear si falta evidencia.
