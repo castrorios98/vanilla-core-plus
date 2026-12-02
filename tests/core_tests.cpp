@@ -107,7 +107,7 @@ void testConfigParser() {
         "[Core]\nSchemaVersion=1\n[Modules]\nStreaming=active\n"
         "[Diagnostics]\nFrameTimeWindow=1200\n";
     const vcp::Config defaults{};
-    for (const std::string suffix : {std::string("Unknown=1\n"),
+    for (const std::string& suffix : {std::string("Unknown=1\n"),
                                     std::string("[Invalid]\n"),
                                     std::string("FrameTimeWindow=9999\n"),
                                     std::string(257, 'x'),

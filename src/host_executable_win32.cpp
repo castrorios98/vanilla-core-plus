@@ -4,6 +4,8 @@
 
 #include <cstddef>
 #include <limits>
+#include <memory>
+#include <new>
 #include <string_view>
 
 namespace vcp {
@@ -32,26 +34,6 @@ private:
     HANDLE value_;
 };
 
-class View final {
-public:
-    explicit View(const void* value) noexcept : value_(value) {}
-    ~View() {
-        if (value_ != nullptr) {
-            UnmapViewOfFile(value_);
-        }
-    }
-
-    View(const View&) = delete;
-    View& operator=(const View&) = delete;
-
-    const void* get() const noexcept {
-        return value_;
-    }
-
-private:
-    const void* value_;
-};
-
 HostInspection failure(HostReadError error) noexcept {
     HostInspection result;
     result.error = error;
@@ -68,8 +50,15 @@ HostInspection inspectHostExecutable() noexcept {
         return failure(HostReadError::PathUnavailable);
     }
 
+    return inspectExecutableFile(path);
+}
+
+HostInspection inspectExecutableFile(const wchar_t* path) noexcept {
+    if (path == nullptr || *path == L'\0') {
+        return failure(HostReadError::PathUnavailable);
+    }
     Handle file(CreateFileW(path, GENERIC_READ,
-                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            FILE_SHARE_READ,
                             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (file.get() == INVALID_HANDLE_VALUE) {
         return failure(HostReadError::FileOpenFailed);
@@ -85,19 +74,30 @@ HostInspection inspectHostExecutable() noexcept {
         return failure(HostReadError::InvalidFileSize);
     }
 
-    Handle mapping(CreateFileMappingW(file.get(), nullptr, PAGE_READONLY, 0, 0,
-                                      nullptr));
-    if (mapping.get() == nullptr) {
-        return failure(HostReadError::MappingFailed);
-    }
-    View view(MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, 0));
-    if (view.get() == nullptr) {
-        return failure(HostReadError::MappingFailed);
-    }
-
+    // Read into owned bounded memory so ordinary disk I/O failures are
+    // returned by ReadFile rather than faulting while touching a mapped page.
     const auto image_size = static_cast<std::size_t>(file_size.QuadPart);
-    auto result = inspectPe32(std::string_view(
-        static_cast<const char*>(view.get()), image_size));
+    std::unique_ptr<char[]> bytes(new (std::nothrow) char[image_size]);
+    if (!bytes) return failure(HostReadError::AllocationFailed);
+    std::size_t offset = 0;
+    while (offset < image_size) {
+        const auto remaining = image_size - offset;
+        const DWORD requested = static_cast<DWORD>(remaining > 65536U ? 65536U : remaining);
+        DWORD received = 0;
+        if (!ReadFile(file.get(), bytes.get() + offset, requested, &received, nullptr) ||
+            received == 0 || received > requested) {
+            return failure(HostReadError::FileReadFailed);
+        }
+        offset += received;
+    }
+    char extra{};
+    DWORD received = 0;
+    LARGE_INTEGER final_size{};
+    if (!ReadFile(file.get(), &extra, 1, &received, nullptr) || received != 0 ||
+        !GetFileSizeEx(file.get(), &final_size) || final_size.QuadPart != file_size.QuadPart) {
+        return failure(HostReadError::FileReadFailed);
+    }
+    auto result = inspectPe32(std::string_view(bytes.get(), image_size));
     if (!result) {
         HostInspection invalid;
         invalid.error = HostReadError::InvalidPeImage;

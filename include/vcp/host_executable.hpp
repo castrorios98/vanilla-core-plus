@@ -11,8 +11,10 @@ enum class HostReadError : std::uint8_t {
     PathUnavailable,
     FileOpenFailed,
     InvalidFileSize,
-    MappingFailed,
+    MappingFailed, // retained historical enum value; no longer emitted
     InvalidPeImage,
+    AllocationFailed,
+    FileReadFailed,
 };
 
 struct HostInspection {
@@ -24,6 +26,8 @@ struct HostInspection {
     }
 };
 
+// Internal read-only file inspector. Not exported by the ASI.
+HostInspection inspectExecutableFile(const wchar_t* path) noexcept;
 HostInspection inspectHostExecutable() noexcept;
 
 } // namespace vcp
