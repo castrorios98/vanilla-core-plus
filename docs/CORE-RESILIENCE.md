@@ -36,3 +36,9 @@ Win32 Release pasó 22/22 con la corrección, incluidos los tres escenarios nuev
 ## Harness portable corregido; Debug del paso intermedio
 
 Win32 Debug pasó 22/22 en las fuentes intermedias, incluida la detección de retención de los controles. Para la revisión final se sustituyó exclusivamente el uso de la ABI Win32 en el nuevo test por el coordinador portable existente. El mismo escenario comprueba la época y fase de cada entrega, bajas caducadas, recuperación de ranuras y retirada con clientes; las pruebas Win32 existentes conservan la cobertura de la ABI y de sus hosts. [SHA final de fuentes](https://github.com/castrorios98/vanilla-core-plus/commit/43f7b9b63f5faa1198d16998f8fd4bc14969dde8) `43f7b9b63f5faa1198d16998f8fd4bc14969dde8`, árbol `f90b6b12938512fbf17381dc8b5da91f7d636a99` igual al local. Se repiten las configuraciones sobre este SHA.
+
+## Revalidación final de Win32 y Linux
+
+Sobre `43f7b9b63f5faa1198d16998f8fd4bc14969dde8`, CTest completo pasó **22/22 Release (1,71 s)** y **22/22 Debug (2,93 s)**, con los tres casos nuevos. El host mantuvo 71 handles. La memoria privada tras calentamiento fue de 1 204 224 a 1 257 472 bytes en Release, y de 1 265 664 a 1 363 968 bytes en Debug. Ninguna serie cumplió el umbral de crecimiento persistente. En ambos controles retenidos hubo +8 handles y recuperación de la base privada y de handles al liberar.
+
+En [Actions 47042805843](https://github.com/castrorios98/vanilla-core-plus/actions/runs/47042805843) se verificó checkout del mismo SHA, GNU 15.2.0, compilación instrumentada y **7/7** en Linux con ASan, detección de fugas activada y UBSan. No se reportó diagnóstico. La comprobación de handles y memoria privada del host Windows queda separada de LSan.
