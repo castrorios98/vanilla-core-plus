@@ -69,7 +69,7 @@ bool TrafficFrameAdapter::openFrame(TrafficFrame frame, TrafficCoreStamp stamp) 
 }
 
 bool TrafficFrameAdapter::nativeTick(TrafficFrame frame) noexcept {
-    if (guard() != VCP_ABI_OK || !open_ || frame != frame_) return false;
+    if (guard() != VCP_ABI_OK || !open_ || !frame_.matches(frame)) return false;
     nativeSeen_ = true;
     if (!unsubscribe_) consume();
     return true;

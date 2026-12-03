@@ -19,3 +19,7 @@ El adaptador Win32 de prueba negocia Core, tick y reinicio mediante ABI 1.1. Abr
 `vcp_traffic_frame_adapter_host` es opt-in. Copiar `src/core/window_log.hpp` y `src/core/geometric_candidate.hpp` de `a97160a6a73595e4d0c4ab8f8ffdea25aaf2cc8b` a una carpeta local conservando sus rutas. Configurar `-A Win32 -DBUILD_TESTING=ON -DVCP_BUILD_ASI=OFF -DVCP_TRAFFIC_D3_ROOT=<carpeta>`. Se verificaron por blobs `14b7ce591c9af6e093daf87f5c6cdd360eb95183` y `c251a97f7ea209c02fde34941e7780074cd7157a`. CMake valida SHA-256 LF sin descargar ni incluir fuentes privadas en el commit.
 
 Los casos preparados comparan la salida del escritor real en memoria a partir de 1.200 muestras sintéticas con y sin cambios de propietario. Incluyen pérdida de proveedor, recuperación, reinicio duplicado, sello incorrecto y aviso de frame caducado. Las ventanas de medida aíslan el arbitraje con un sampler contador. Sin resultados ejecutados todavía. Turno reservado para Release y Debug, un solo job.
+
+## Checkpoint 3. Compatibilidad C++17
+
+La prueba de configuración confirmó 15 pruebas por defecto y 16 al habilitar el host opt-in. La primera orden se corrigió antes de ejecutar CMake por comillas en el filtro PowerShell. La compilación Release luego detectó `C7589` y `C2676` porque la comparación de frame usaba la sintaxis de operadores predeterminados C++20. Se reemplazó por una comparación explícita de mundo y número, conservando C++17. Sin ejecuciones CTest todavía. El turno sigue reservado para recompilar las dos configuraciones.

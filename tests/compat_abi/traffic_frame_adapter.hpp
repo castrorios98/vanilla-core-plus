@@ -10,7 +10,9 @@ namespace vcp::compat::abi {
 struct TrafficFrame {
     uint64_t world{};
     uint64_t number{};
-    bool operator==(const TrafficFrame&) const noexcept = default;
+    bool matches(TrafficFrame other) const noexcept {
+        return world == other.world && number == other.number;
+    }
 };
 
 struct TrafficCoreStamp {
