@@ -23,3 +23,44 @@ El primer build del host falló por C4389/C2220, comparación signed/unsigned en
 Se verifica que, después del reinicio, un nuevo tick crea un estado de la época actual y el dibujo vuelve a consumirlo. El host ejecuta un calentamiento de 12 ciclos y tres ventanas de 12 ciclos. Cada ciclo combina cinco DLL, órdenes alternos y proveedor con o sin mapa. Mide tiempo de pared, handles, memoria privada, working set y pico de compromiso tras retirar y desmapear todas las DLL. El criterio de handles se compara con la base calentada de ese proceso; se exigen bajas y desmapeos en cada ciclo. Las mediciones de memoria son observaciones, sin umbral artificial.
 
 Win32 Release dirigido: host 1/1, salida 0. Handles 71/71/71/71, privada 1.052.672 bytes en las cuatro muestras. Siguiente: matriz completa Win32 Release y Debug contra el commit de código.
+
+## Checkpoint 4 · Matriz Win32 y entrega
+
+Código probado: `668051bd506ad3a612c0c9035189e2c43394e6f7`. MSVC 19.44.35230 x86, Visual Studio 17 2022, CMake/CTest 3.31.6-msvc6. Configuración `-A Win32 -DBUILD_TESTING=ON -DVCP_BUILD_ASI=OFF`. Build serial con `--parallel 1 -- /nodeReuse:false`; CTest `-C <config> --no-tests=error --verbose --output-on-failure`.
+
+| Pruebas sobre el mismo SHA | Release | Debug |
+|---|---:|---:|
+| Nueve tests registrados del build sin ASI | 9/9 | 9/9 |
+| `vcp_consumer_host` repetido con `--repeat until-fail:3` | 3/3 | 3/3 |
+
+Todas las invocaciones salieron con código 0. En la matriz completa, el host nuevo ejecutó ambos órdenes, tres combinaciones de capacidades, rechazo de tabla ausente/incompatible/caducada, alta repetida y rollback con fallo inyectado, fases y reinicio con dibujo nuevo después de un tick nuevo. El escenario de reemplazo rechaza una tabla de la generación antigua y acepta la nueva. El host exige desmapeo de cada DLL tras baja y FreeLibrary. No se comparan ASI reales.
+
+| Muestras tras 12 ciclos por ventana (una de calentamiento y tres medidas) | Release | Debug |
+|---|---|---|
+| Handles | 71 / 71 / 71 / 71 | 71 / 71 / 71 / 71 |
+| Memoria privada, bytes | 1.048.576 / 1.056.768 / 1.056.768 / 1.056.768 | 1.064.960 en las cuatro |
+| Working set, bytes | 5.570.560 / 5.578.752 / 5.578.752 / 5.578.752 | 5.808.128 en las cuatro |
+| Pico de compromiso, bytes | 1.105.920 / 1.114.112 / 1.114.112 / 1.114.112 | 1.118.208 en las cuatro |
+| Tiempo de pared por ventana, µs | 21.751–22.217 | 22.798–24.054 |
+
+Los contadores describen el proceso completo sintético. La memoria privada Release creció 8 KiB en la primera ventana medida y después se estabilizó; esto no identifica el origen ni prueba ausencia general de fugas. No es un perfil de coste por frame o de GTA.
+
+PE32 i386 verificado en todos los artefactos siguientes, con `ConsumerAttach`, `ConsumerDetach` y `ConsumerRead` como únicas exportaciones de cada DLL de prueba. No se produjo ningún ASI.
+
+| Artefacto aislado | SHA-256 Release | SHA-256 Debug |
+|---|---|---|
+| vcp_consumer_host.exe | `49c62cd350f76857cb79121cb21630f84491debd6ba0c3de55b09110ec4bf91b` | `97e28ea000f6f41873cda675fd3745aac41d3aa168a18183eb965f94ec40d21c` |
+| vcp_consumer_traffic.dll | `65fea0b7cf06b32e44f735c3733721cbb97c56a48cb6ffbc0122bdde41ebea22` | `5c4570d8b4687c6f4faf0d189289058ebb03dc17d07d44c94dbd6c70afd52eb0` |
+| vcp_consumer_gas.dll | `2d2f9d723ab3d458753f4da31609d87fb712ddc5fd3ce82afe3bea80aef29256` | `879b5364621b870f616721ea66fbae21eaff5158cf535365f336fa1167c829f0` |
+| vcp_consumer_gps.dll | `4e4aba6ce224955389cb79186fc51b5e02aacb51b94816987ab8b60c915603e4` | `fb6897e8e781399dcae5bcf2e18924be2ad7909001f2eaac631db741a7a6f3f8` |
+| vcp_consumer_police.dll | `ee2eceac85bc70839c415c5afb04dae66fdab100ea850349852cbe146401b9dd` | `986a4a810dcb1d6b026d8a3c93081b427d05a95378a7c5b3e2c4320c3c57575a` |
+| vcp_consumer_owner.dll | `180149c4a8ee159014f37510557fe3c8be38f76183b00c588db7696ba6a8a78b` | `2898cd69808996c39ea16cd333139b0e5dfe5eb710c4e255d968bd54a26b29ec` |
+
+### Límites antes de una ABI pública
+
+- La tabla v3 mantiene versión, tamaño, sitios y generación; los clientes originales que requieren todo siguen rechazando proveedores parciales. Los mínimos y opciones de estos perfiles son decisiones del fixture. Debe acordarse por sitio qué es obligatorio y qué degradación es válida para los mods reales, además de compatibilidad con extensiones, propietario y orden de dibujo.
+- Hoy se compila todo con el mismo MSVC x86. Queda fijar convención, tamaños/alineación/offsets, transmisión por valor del token, layout por toolchain y reglas de extensiones/capacidades desconocidas. Verificar desde C y C++ independientes. El callback de traza y la ABI de snapshot pertenecen a las pruebas y deben salir de una interfaz pública.
+- La expectativa de generación proviene del host de confianza. No se puede dereferenciar una tabla asociada a un módulo descargado ni autenticar proveedores porque un número coincida. Falta diseño de descubrimiento, unicidad por proceso, lifetime de tabla/contexto, invalidación antes de descarga, parada ordenada y códigos tipados para ausente, incompatible, caducado, busy o error de rollback. Este fixture exige llamadas seriales del hilo propietario; no prueba callbacks maliciosos, punteros inválidos, concurrencia de clientes ni unload forzado.
+- El coordinador reserva y coteja matrices de bytes sintéticos; incluso un proveedor parcial mantiene esa reserva conservadora. No mide rango, ABI de retorno, propiedad o semántica de sites nativos. Los perfiles usan datos de prueba; no portan simulación, persistencia, control de peatones, rutas ni render de los mods reales. La convivencia de los ASI actuales, el coste en juego y la adopción de la ABI requieren adaptación, verificación por versión, auditoría independiente y autorización pre-GTA.
+
+Turno liberado. Resultado verificado sólo en el host aislado Win32. No se ejecutaron Linux ni Actions, no se tocaron ASI instalados, no se activaron hooks, no se accedió a GTA ni se fusionaron ramas. **Pre-GTA no aprobado.**
