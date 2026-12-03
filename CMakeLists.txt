@@ -160,6 +160,12 @@ if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     vcp_enable_warnings(vcp_abi_gateway_tests)
     add_test(NAME vcp_abi_gateway_tests COMMAND vcp_abi_gateway_tests)
 
+    add_executable(vcp_abi_fault_recovery_tests tests/compat_abi/fault_recovery_test.cpp)
+    target_link_libraries(vcp_abi_fault_recovery_tests PRIVATE vcp_abi_fixture)
+    vcp_enable_warnings(vcp_abi_fault_recovery_tests)
+    add_test(NAME vcp_abi_fault_recovery_tests COMMAND vcp_abi_fault_recovery_tests)
+    set_tests_properties(vcp_abi_fault_recovery_tests PROPERTIES TIMEOUT 30)
+
     add_library(vcp_abi_client_c SHARED tests/compat_abi/client_c.c tests/compat_abi/client.def)
     target_include_directories(vcp_abi_client_c PRIVATE include)
     set_target_properties(vcp_abi_client_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
