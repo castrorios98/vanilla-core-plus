@@ -69,10 +69,11 @@ bool exerciseBuffers() {
 
     PatchRegistry registry;
     for (std::size_t i = 0; i < PatchRegistry::kCapacity; ++i) {
-        CHECK(registry.reserve(0x1000 + i * 16, 8, "synthetic", "test") == ClaimResult::Reserved);
+        const char id[]{'r', static_cast<char>('A' + i / 10), static_cast<char>('0' + i % 10), '\0'};
+        CHECK(registry.reserve(0x1000 + i * 16, 8, id, "test") == ClaimResult::Reserved);
     }
     CHECK(registry.reserve(0x1004, 4, "overlap", "other") == ClaimResult::Conflict);
-    CHECK(registry.reserve(0x1000, 8, "synthetic", "test") == ClaimResult::Duplicate);
+    CHECK(registry.reserve(0x1000, 8, "rA0", "test") == ClaimResult::Duplicate);
     CHECK(registry.reserve(0x10000, 8, "overflow_capacity", "test") == ClaimResult::Full);
     CHECK(registry.size() == PatchRegistry::kCapacity);
     return true;
