@@ -15,3 +15,9 @@ MSVC x86 Release, pruebas dirigidas `vcp_abi_layout_c` y `vcp_abi_layout_cpp`: *
 El gateway de referencia vive en el host y entrega una tabla copiada, sin puntero al proveedor. Descubrimiento de cero/un proveedor o ambigüedad; requeridos no disponibles fallan, opcionales desconocidos se ignoran. Las llamadas validan prefijos/espacio de salida, generación y sitio; salidas quedan intactas ante errores. La reserva del coordinador se conserva. La baja sólo se habilita en hilo propietario fuera de callbacks; la retirada del proveedor exige que no haya suscripciones. La búsqueda de tokens antiguos consulta la generación antes de resolver un puntero interno. No hay asignación, E/S ni ordenación por fotograma.
 
 Release Win32 2/2 dirigido (`vcp_abi_gateway_tests` y regresión del coordinador), salida 0. Se verificaron versión/tamaño/capacidades, colas ampliadas sin sobrescritura, ambigüedad, duplicado, reentrada, hilo equivocado y conflicto persistente. El test retiró el proveedor antes de liberar la memoria de su objeto y luego recibió STA​LE desde la tabla residente sin acceder a esa memoria; también probó reemplazo por generación superior. Falta conectar DLL C y C++ separadas y probar alta parcial/reintento dinámicos.
+
+## Checkpoint 3. Interoperabilidad binaria
+
+Se cargaron dos DLL compiladas por separado, en C11 y C++. El host resolvió `VanillaPlus_QueryAbi` con `GetProcAddress` y verificó ambos órdenes de carga, la entrega por ID, el reinicio, la retirada previa a la descarga y el rechazo del token antiguo. Un fallo inyectado durante la compensación de un registro parcial dejó el callback inerte y bloqueó la retirada del proveedor hasta reintentar. CTest dirigido en MSVC x86 Release con `VCP_BUILD_ASI=OFF` dio **2/2**, código 0.
+
+No se encontró otro compilador Win32 en PATH ni en las ubicaciones conocidas de Visual Studio o LLVM. La validación cruzada queda pendiente.
