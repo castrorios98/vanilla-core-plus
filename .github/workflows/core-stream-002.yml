@@ -3,6 +3,10 @@ name: CORE-STREAM-002 Windows smoke
 on:
   push:
     branches: [codex/core-stream-002]
+    paths:
+      - tools/Collect-Streaming.ps1
+      - tests/stream_capture_smoke.ps1
+      - .github/workflows/core-stream-002.yml
 
 permissions:
   contents: read
