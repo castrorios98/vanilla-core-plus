@@ -1,9 +1,7 @@
 #include "coordinator.hpp"
-
-#include <Windows.h>
+#include "win32_module.hpp"
 
 #include <cstdlib>
-#include <cstring>
 #include <iostream>
 
 namespace {
@@ -13,36 +11,23 @@ using namespace vcp::compat;
 #define CHECK(condition) do { if (!(condition)) { std::cerr << "Line " << __LINE__ \
     << ": " << #condition << '\n'; return false; } } while (false)
 
-template<class Function>
-Function exported(HMODULE module, const char* name) noexcept {
-    const auto address = GetProcAddress(module, name);
-    Function function{};
-    static_assert(sizeof(function) == sizeof(address));
-    std::memcpy(&function, &address, sizeof(function));
-    return function;
-}
-
 struct DllClient {
-    HMODULE module{};
+    Win32Module module;
     VcpCompatAttach attach{};
     VcpCompatDetach detach{};
 
     bool load(const wchar_t* path) {
-        module = LoadLibraryExW(path, nullptr,
-                               LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (!module) return false;
-        attach = exported<VcpCompatAttach>(module, "CompatAttach");
-        detach = exported<VcpCompatDetach>(module, "CompatDetach");
+        if (!module.load(path)) return false;
+        attach = module.exported<VcpCompatAttach>("CompatAttach");
+        detach = module.exported<VcpCompatDetach>("CompatDetach");
         return attach && detach;
     }
 
     bool unload() {
-        const auto before = module;
-        if (!FreeLibrary(before)) return false;
-        *this = {};
-        MEMORY_BASIC_INFORMATION mapping{};
-        return VirtualQuery(before, &mapping, sizeof(mapping)) != 0 &&
-               !(mapping.AllocationBase == before && mapping.Type == MEM_IMAGE);
+        if (!module.unload()) return false;
+        attach = nullptr;
+        detach = nullptr;
+        return true;
     }
 };
 
@@ -120,7 +105,7 @@ bool scenario(const wchar_t* pathA, const wchar_t* pathB, bool reverse) {
     const uint32_t firstOwner = reverse ? 10 : 20;
     const uint32_t secondOwner = reverse ? 20 : 10;
     CHECK(first.load(reverse ? pathB : pathA) && second.load(reverse ? pathA : pathB));
-    CHECK(a.module != b.module);
+    CHECK(a.module.handle() != b.module.handle());
     CHECK(a.attach(nullptr, 20, VCP_COMPAT_TICK) == VCP_COMPAT_REJECTED);
     CHECK(host.run(VCP_COMPAT_TICK, {1, 1}, nullptr) == Result::NotActive);
     CHECK(host.nativeCalls[VCP_COMPAT_TICK] == 1 && host.eventCount == 0);

@@ -11,11 +11,13 @@ struct Adapter {
     VcpCompatApi api{};
     std::array<VcpCompatToken, VCP_COMPAT_SITE_COUNT> tokens{};
     VcpConsumerSnapshot snapshot{owner, 0, 0, 0, 0, 0, 0, 0, 0};
+    bool connected{};
 };
 
 Adapter adapter;
 
 void VCP_COMPAT_CALL receive(void*, uint32_t site, uint64_t epoch, uint64_t sequence) noexcept {
+    if (!adapter.connected) return;
     auto& current = adapter.snapshot;
     switch (site) {
     case VCP_COMPAT_TICK:
@@ -41,6 +43,7 @@ void VCP_COMPAT_CALL receive(void*, uint32_t site, uint64_t epoch, uint64_t sequ
 }
 
 uint32_t detach() noexcept {
+    adapter.connected = false;
     for (uint32_t site = 0; site < VCP_COMPAT_SITE_COUNT; ++site) {
         const auto token = adapter.tokens[site];
         if (token.serial &&
@@ -73,6 +76,7 @@ extern "C" uint32_t VCP_COMPAT_CALL ConsumerAttach(const VcpCompatApi* api,
         }
         adapter.snapshot.sites |= siteBit(site);
     }
+    adapter.connected = true;
     return VCP_COMPAT_OK;
 }
 
