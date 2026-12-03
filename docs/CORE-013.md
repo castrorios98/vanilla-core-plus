@@ -11,3 +11,7 @@ Entregable: versionar el protocolo vigente en la rama y añadir un control CTest
 ## 2. Corrección y controles del protocolo
 
 Candidato `c01a89853203989307b6555ec2645b406b7ea83b`. El protocolo restaurado coincide byte por byte con `main` y con el ancla histórica; CTest ejecuta `vcp_pre_gta_protocol`. Con CMake 3.31.6-msvc6 en una copia de control, el archivo presente dio salida 0, el archivo ausente dio 1 con el diagnóstico de ausencia y el archivo vacío dio 1 con el diagnóstico de archivo vacío. Se reconstruyó el árbol local `2e3316590c60bdb44882b9d8b5813b646e47eeb0` a partir del árbol verificado de CORE-RESILIENCE y los cinco blobs del diff remoto; la rama de GitHub conserva la referencia del candidato. La reserva Win32 x86 consta en [el Hub](https://github.com/castrorios98/vanilla-plus-hub/commit/4a127775090bd77a167ad6a836edeea0f9dc94ad). Compilación Release/Debug pendiente.
+
+## 3. Primera matriz Win32 x86
+
+`c01a89853203989307b6555ec2645b406b7ea83b`: compilación y CTest con salida 0 en Release y Debug, 23/23 por configuración (4,42 s y 4,39 s). Entorno: CMake 3.31.6-msvc6, MSVC 19.44.35230.0 y Windows SDK 10.0.26100.0. Se activó la suite de resiliencia. Siguiente paso: registrar también los rechazos en CTest para que se repitan desde el repositorio y volver a ejecutar la matriz bajo la reserva vigente.
