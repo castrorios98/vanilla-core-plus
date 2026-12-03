@@ -166,6 +166,13 @@ if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     add_test(NAME vcp_abi_fault_recovery_tests COMMAND vcp_abi_fault_recovery_tests)
     set_tests_properties(vcp_abi_fault_recovery_tests PROPERTIES TIMEOUT 30)
 
+    add_executable(vcp_native_clock_host tests/compat_abi/native_clock_host.cpp
+        tests/compat_abi/traffic_frame_adapter.cpp)
+    target_link_libraries(vcp_native_clock_host PRIVATE vcp_abi_fixture)
+    vcp_enable_warnings(vcp_native_clock_host)
+    add_test(NAME vcp_native_clock_host COMMAND vcp_native_clock_host)
+    set_tests_properties(vcp_native_clock_host PROPERTIES TIMEOUT 30)
+
     add_library(vcp_abi_client_c SHARED tests/compat_abi/client_c.c tests/compat_abi/client.def)
     target_include_directories(vcp_abi_client_c PRIVATE include)
     set_target_properties(vcp_abi_client_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
