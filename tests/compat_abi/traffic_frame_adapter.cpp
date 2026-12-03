@@ -40,6 +40,7 @@ VcpAbiResult TrafficFrameAdapter::attach(VcpAbiQuery query) noexcept {
             return reverted == VCP_ABI_OK ? status : reverted;
         }
     }
+    boundGeneration_ = provider.generation;
     coreActive_ = true;
     return VCP_ABI_OK;
 }
@@ -47,6 +48,7 @@ VcpAbiResult TrafficFrameAdapter::attach(VcpAbiQuery query) noexcept {
 VcpAbiResult TrafficFrameAdapter::detach() noexcept {
     if (auto status = guard(); status != VCP_ABI_OK) return status;
     coreActive_ = false;
+    boundGeneration_ = 0;
     VcpAbiResult failure = VCP_ABI_OK;
     for (auto& token : tokens_) {
         if (!token.serial) continue;
@@ -117,7 +119,7 @@ void VCP_ABI_CALL TrafficFrameAdapter::receive(void* data, const VcpAbiEventV1* 
     auto& self = *static_cast<TrafficFrameAdapter*>(data);
     if (!self.coreActive_ || self.guard() != VCP_ABI_OK || event->struct_size < sizeof(*event)) return;
     if (event->site == VCP_ABI_RESTART) {
-        if (self.restartStamp_.matches(*event)) {
+        if (self.restartStamp_.matches(*event, self.boundGeneration_)) {
             // A native-first announcement may have already committed it.
             self.commitRestart(self.pendingWorld_);
             self.restartStamp_ = {};
@@ -126,7 +128,8 @@ void VCP_ABI_CALL TrafficFrameAdapter::receive(void* data, const VcpAbiEventV1* 
             self.restartUnmapped_ = true;
         }
     }
-    if (event->site == VCP_ABI_TICK && self.open_ && self.tickStamp_.matches(*event)) {
+    if (event->site == VCP_ABI_TICK && self.open_ &&
+        self.tickStamp_.matches(*event, self.boundGeneration_)) {
         self.consume();
     }
 }

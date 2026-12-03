@@ -23,3 +23,7 @@ Los casos preparados comparan la salida del escritor real en memoria a partir de
 ## Checkpoint 3. Compatibilidad C++17
 
 La prueba de configuración confirmó 15 pruebas por defecto y 16 al habilitar el host opt-in. La primera orden se corrigió antes de ejecutar CMake por comillas en el filtro PowerShell. La compilación Release luego detectó `C7589` y `C2676` porque la comparación de frame usaba la sintaxis de operadores predeterminados C++20. Se reemplazó por una comparación explícita de mundo y número, conservando C++17. Sin ejecuciones CTest todavía. El turno sigue reservado para recompilar las dos configuraciones.
+
+## Checkpoint 4. Correlación ligada al proveedor
+
+El repaso de relevo detectó un riesgo estático: dos generaciones pueden emitir el mismo par época/secuencia. El sello esperado incluye ahora la generación negociada, además de época y secuencia. Un sello de proveedor anterior queda inválido aunque sus demás campos coincidan con una entrega vigente. El host incluye ese caso con Core activo y mantiene los controles de reinicios en ambos órdenes, reinicio sin correlación, rechazo de frame viejo y baja parcial. Todavía sin nueva ejecución.

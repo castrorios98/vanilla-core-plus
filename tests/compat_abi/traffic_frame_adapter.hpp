@@ -18,8 +18,10 @@ struct TrafficFrame {
 struct TrafficCoreStamp {
     uint64_t epoch{};
     uint64_t sequence{};
-    bool matches(const VcpAbiEventV1& event) const noexcept {
-        return epoch && sequence && epoch == event.epoch && sequence == event.sequence;
+    uint64_t generation{};
+    bool matches(const VcpAbiEventV1& event, uint64_t boundGeneration) const noexcept {
+        return generation && generation == boundGeneration && epoch && sequence &&
+               epoch == event.epoch && sequence == event.sequence;
     }
 };
 
@@ -57,6 +59,7 @@ private:
     void* const context_;
     std::array<VcpAbiSubscriptionV1, 2> tokens_{};
     VcpAbiUnregisterV1 unsubscribe_{};
+    uint64_t boundGeneration_{};
     TrafficFrame frame_{};
     TrafficCoreStamp tickStamp_{};
     TrafficCoreStamp restartStamp_{};

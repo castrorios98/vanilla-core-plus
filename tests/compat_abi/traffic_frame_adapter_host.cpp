@@ -99,8 +99,8 @@ bool continuity(Diagnostic& diagnostic, bool integrate) {
             const uint64_t nextWorld = step == 451 ? 10 : 11;
             const TrafficFrame expired{adapter.world(), step == 451 ? 451u : 551u};
             const uint64_t nextBrokerEpoch = brokerEpoch + 1;
-            CHECK(adapter.openFrame(expired, {brokerEpoch, step * 3}));
-            CHECK(adapter.planRestart(nextWorld, {nextBrokerEpoch, 1}));
+            CHECK(adapter.openFrame(expired, {brokerEpoch, step * 3, generation}));
+            CHECK(adapter.planRestart(nextWorld, {nextBrokerEpoch, 1, generation}));
             if (!coreFirst) CHECK(adapter.nativeRestart(nextWorld));
             if (integrate) {
                 CHECK(host.publish(generation, VCP_ABI_RESTART, {nextBrokerEpoch, 1}) == VCP_ABI_OK);
@@ -113,7 +113,8 @@ bool continuity(Diagnostic& diagnostic, bool integrate) {
         }
         const TrafficFrame frame{adapter.world(), step <= 450 ? step : step - (step <= 1000 ? 450 : 1000)};
         const uint64_t sequence = step * 3;
-        CHECK(adapter.openFrame(frame, {brokerEpoch, sequence}));
+        const uint64_t expectedGeneration = step == 751 ? 2 : generation;
+        CHECK(adapter.openFrame(frame, {brokerEpoch, sequence, expectedGeneration}));
         if (integrate && (step == 151 || step == 751)) {
             // The native callback already consumed this frame before handover.
             CHECK(adapter.nativeTick(frame));
@@ -184,20 +185,24 @@ bool recover() {
     bool accepted = true;
     VcpAbiResult workerDetach = VCP_ABI_OK;
     std::thread worker([&] {
-        accepted = adapter.openFrame({90, 2}, {5, 2});
+        accepted = adapter.openFrame({90, 2}, {5, 2, 4});
         workerDetach = adapter.detach();
     });
     worker.join();
     CHECK(!accepted && workerDetach == VCP_ABI_WRONG_THREAD);
 
     // No autonomous promotion on a silent Core while it still owns delivery.
-    CHECK(adapter.openFrame({90, 2}, {5, 2}) && adapter.nativeTick({90, 2}) && adapter.finishFrame());
+    CHECK(adapter.openFrame({90, 2}, {5, 2, 4}) && adapter.nativeTick({90, 2}) && adapter.finishFrame());
     CHECK(calls.calls == 1);
-    CHECK(adapter.openFrame({90, 3}, {5, 3}) && adapter.nativeTick({90, 3}));
+    // An otherwise identical seal for the retired provider cannot authorize a sample.
+    CHECK(adapter.openFrame({90, 3}, {5, 3, 3}) && adapter.nativeTick({90, 3}));
+    CHECK(host.publish(4, VCP_ABI_TICK, {5, 3}) == VCP_ABI_OK && calls.calls == 1);
+    CHECK(adapter.finishFrame());
+    CHECK(adapter.openFrame({90, 4}, {5, 4, 4}) && adapter.nativeTick({90, 4}));
     CHECK(host.publish(4, VCP_ABI_RESTART, {6, 1}) == VCP_ABI_OK);
-    CHECK(!adapter.finishFrame() && !adapter.openFrame({90, 4}, {6, 1}));
+    CHECK(!adapter.finishFrame() && !adapter.openFrame({90, 5}, {6, 1, 4}));
     CHECK(adapter.planRestart(91) && adapter.nativeRestart(91));
-    CHECK(adapter.openFrame({91, 1}, {6, 1}) && adapter.nativeTick({91, 1}));
+    CHECK(adapter.openFrame({91, 1}, {6, 1, 4}) && adapter.nativeTick({91, 1}));
     observed[VCP_ABI_RADAR_MAP][0] = 1;
     CHECK(host.publish(4, VCP_ABI_TICK, {6, 1}) == VCP_ABI_CONFLICT);
     refuseRemoval = true;
@@ -229,7 +234,7 @@ bool measure(bool useCore) {
     CHECK(QueryPerformanceFrequency(&frequency) && GetProcessIoCounters(process, &before));
     CHECK(QueryPerformanceCounter(&start));
     for (unsigned frame = 1; frame <= frames; ++frame) {
-        CHECK(adapter.openFrame({1, frame}, {1, frame}) && adapter.nativeTick({1, frame}));
+        CHECK(adapter.openFrame({1, frame}, {1, frame, 5}) && adapter.nativeTick({1, frame}));
         if (useCore) CHECK(host.publish(5, VCP_ABI_TICK, {1, frame}) == VCP_ABI_OK);
         CHECK(adapter.finishFrame());
     }
