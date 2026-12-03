@@ -50,3 +50,7 @@ El runtime i386 instalado se localizó. CMake usó Debug para comprobar el compi
 ## Reintento de ASan y bandera de compilación
 
 CMake configuró y enlazó su prueba Win32 Release con ASan. La compilación de la suite se detuvo en C4530/C2220 al sustituir `CMAKE_CXX_FLAGS`: faltaba `/EHsc` para el código de biblioteca estándar. No se ejecutó ese binario. Se restaurará el modelo habitual de excepciones en el comando de compilación instrumentado, manteniendo `/WX` y sin tocar las fuentes.
+
+## ASan Win32 compilado; el cargador no encontró una dependencia
+
+Los tres objetivos y sus módulos instrumentados compilaron en Release. El enlazador advirtió LNK4302 sobre símbolos de diagnóstico (`/DEBUG`). CTest intentó lanzar los tres casos y devolvió `0xc0000135` antes de entrar en sus oráculos. `dumpbin /dependents` confirmó la importación de `clang_rt.asan_dynamic-i386.dll`; el archivo existe en la toolchain, pero incluir esa ruta en el PATH del comando no bastó para la ejecución en este entorno. Se probará la resolución colocando una copia verificada del runtime ya instalado junto a los ejecutables en el directorio aislado de esta compilación, sin instalar nada en Windows.
