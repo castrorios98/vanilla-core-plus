@@ -2,6 +2,8 @@
 #include "coordinator.hpp"
 #include "win32_module.hpp"
 
+#include <psapi.h>
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 
@@ -100,7 +102,7 @@ struct Host {
     }
 };
 
-enum class Phase { Empty, Processed, Drawn, Restarted, DrawnWithoutState };
+enum class Phase { Empty, Processed, Drawn, Restarted, DrawnWithoutState, Resumed };
 
 bool checkState(const Clients& clients, const Masks& masks, Phase phase) {
     for (std::size_t i = 0; i < clients.size(); ++i) {
@@ -108,18 +110,21 @@ bool checkState(const Clients& clients, const Masks& masks, Phase phase) {
         CHECK(clients[i].snapshot(value));
         CHECK(value.owner == i + 1 && value.sites == masks[i]);
         const bool processed = masks[i] && phase != Phase::Empty;
+        const bool resumed = masks[i] && phase == Phase::Resumed;
         const bool restarted = masks[i] &&
-            (phase == Phase::Restarted || phase == Phase::DrawnWithoutState);
-        const uint32_t drawPasses = phase == Phase::DrawnWithoutState ? 2u :
-            ((phase == Phase::Drawn || phase == Phase::Restarted) ? 1u : 0u);
+            (phase == Phase::Restarted || phase == Phase::DrawnWithoutState || resumed);
+        const uint32_t drawPasses = phase == Phase::Resumed ? 3u :
+            (phase == Phase::DrawnWithoutState ? 2u :
+            ((phase == Phase::Drawn || phase == Phase::Restarted) ? 1u : 0u));
         CHECK(value.epoch == (restarted ? 2u : (processed ? 1u : 0u)));
-        CHECK(value.transient == (processed && !restarted ? 41u : 0u));
-        CHECK(value.ticks == (processed ? 1u : 0u) && value.restarts == (restarted ? 1u : 0u));
+        CHECK(value.transient == (resumed ? 57u : (processed && !restarted ? 41u : 0u)));
+        CHECK(value.ticks == (resumed ? 2u : (processed ? 1u : 0u)));
+        CHECK(value.restarts == (restarted ? 1u : 0u));
         CHECK(value.mapCallbacks == ((masks[i] & map) ? drawPasses : 0u));
         CHECK(value.minimapCallbacks == ((masks[i] & minimap) ? drawPasses : 0u));
         const auto firstDraws = static_cast<uint32_t>((masks[i] & map) != 0) +
                                 static_cast<uint32_t>((masks[i] & minimap) != 0);
-        CHECK(value.draws == (drawPasses ? firstDraws : 0u));
+        CHECK(value.draws == (resumed ? 2u * firstDraws : (drawPasses ? firstDraws : 0u)));
     }
     return true;
 }
@@ -171,9 +176,15 @@ bool scenario(wchar_t** paths, uint32_t capabilities, const Masks& masks, bool r
                                                Result::Ok : Result::Invalid));
     }
     CHECK(checkState(clients, masks, Phase::DrawnWithoutState));
+    CHECK(host.publish(VCP_COMPAT_TICK, {2, 57}, masks));
+    for (auto site : {VCP_COMPAT_RADAR_MAP, VCP_COMPAT_RADAR_MINIMAP}) {
+        CHECK(host.publish(site, {2, 2}, masks, (capabilities & siteBit(site)) ?
+                                               Result::Ok : Result::Invalid));
+    }
+    CHECK(checkState(clients, masks, Phase::Resumed));
     CHECK(provider.close() == Result::Busy);
     for (auto& client : clients) CHECK(client.release());
-    CHECK(host.publish(VCP_COMPAT_TICK, {2, 1}, Masks{}));
+    CHECK(host.publish(VCP_COMPAT_TICK, {2, 58}, Masks{}));
     CHECK(provider.close() == Result::Ok);
     return true;
 }
@@ -212,6 +223,53 @@ bool rollbackAndReplacement(const wchar_t* path) {
     return true;
 }
 
+struct Resources {
+    DWORD handles{};
+    SIZE_T privateBytes{};
+    SIZE_T workingSet{};
+    SIZE_T peakCommit{};
+};
+
+bool sample(Resources& result) noexcept {
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    memory.cb = sizeof(memory);
+    const auto process = GetCurrentProcess();
+    if (!GetProcessHandleCount(process, &result.handles) ||
+        !K32GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),
+                                 memory.cb)) return false;
+    result.privateBytes = memory.PrivateUsage;
+    result.workingSet = memory.WorkingSetSize;
+    result.peakCommit = memory.PeakPagefileUsage;
+    return true;
+}
+
+bool resourceRegression(wchar_t** paths) {
+    constexpr unsigned perWindow = 12;
+    std::array<Resources, 4> observations{};
+    std::array<long long, 4> elapsed{};
+    uint64_t generation = 100;
+    for (std::size_t window = 0; window < observations.size(); ++window) {
+        const auto start = std::chrono::steady_clock::now();
+        for (unsigned pass = 0; pass < perWindow; ++pass) {
+            const bool reverse = pass % 2 != 0;
+            CHECK(scenario(paths, reverse ? processing | minimap : VCP_COMPAT_ALL_SITES,
+                           reverse ? noMapMasks : allMasks, reverse, generation++));
+        }
+        CHECK(sample(observations[window]));
+        elapsed[window] = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - start).count();
+    }
+    // Sample after detaching/unloading every DLL. Window zero warms caches.
+    for (std::size_t i = 0; i < observations.size(); ++i) {
+        const auto& result = observations[i];
+        std::cout << "window=" << i << " cycles=" << perWindow << " handles=" << result.handles
+                  << " private=" << result.privateBytes << " working_set=" << result.workingSet
+                  << " peak_commit=" << result.peakCommit << " wall_us=" << elapsed[i] << '\n';
+    }
+    for (const auto& result : observations) CHECK(result.handles <= observations.front().handles);
+    return true;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -222,7 +280,7 @@ int wmain(int argc, wchar_t** argv) {
         !scenario(paths, VCP_COMPAT_ALL_SITES, allMasks, true, 2) ||
         !scenario(paths, processing | minimap, noMapMasks, true, 3) ||
         !scenario(paths, processing, noRenderMasks, false, 4) ||
-        !rollbackAndReplacement(paths[0])) {
+        !rollbackAndReplacement(paths[0]) || !resourceRegression(paths)) {
         return EXIT_FAILURE;
     }
     std::cout << "Five consumers: both orders, capability subsets, phases, restart, "

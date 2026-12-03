@@ -17,3 +17,9 @@ El host carga cinco DLL distintas, en orden directo e inverso. Valida orden esta
 El fixture distingue callbacks de tick, mapa/minimapa y restart. Tras restart limpia el dato temporal, rechaza tick de época anterior y no dibuja el dato previo antes de recibir otro procesamiento. Se forzó un alta parcial por dueño ocupado y un fallo puntual en su rollback: el adaptador retuvo el token para limpiarlo, no notificó desde el alta incompleta y bloqueó cierre hasta la baja. Se reutilizó la carga y comprobación de desmapeo en ambos hosts. No se modifica la ABI de ningún ASI.
 
 El primer build del host falló por C4389/C2220, comparación signed/unsigned en una aserción. Se tipó el esperado como uint32_t con /WX intacto. Win32 Release serial: CTest dirigido `vcp_consumer_host` y `vcp_compat_host` **2/2**, salida 0. Siguiente: ventanas repetidas de recursos y revalidación completa Release/Debug.
+
+## Checkpoint 3 · Resunción y recursos del host
+
+Se verifica que, después del reinicio, un nuevo tick crea un estado de la época actual y el dibujo vuelve a consumirlo. El host ejecuta un calentamiento de 12 ciclos y tres ventanas de 12 ciclos. Cada ciclo combina cinco DLL, órdenes alternos y proveedor con o sin mapa. Mide tiempo de pared, handles, memoria privada, working set y pico de compromiso tras retirar y desmapear todas las DLL. El criterio de handles se compara con la base calentada de ese proceso; se exigen bajas y desmapeos en cada ciclo. Las mediciones de memoria son observaciones, sin umbral artificial.
+
+Win32 Release dirigido: host 1/1, salida 0. Handles 71/71/71/71, privada 1.052.672 bytes en las cuatro muestras. Siguiente: matriz completa Win32 Release y Debug contra el commit de código.
