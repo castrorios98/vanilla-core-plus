@@ -19,3 +19,7 @@ Un enlace conoce un callback de Traffic y su contexto prestados. Se conservan ha
 ## 3. Primera matriz Win32 x86
 
 `9ec4b80226fe7c9e1f2d9a68ef9e5ff94a918292`, MSVC 19.44.35230.0 y Windows SDK 10.0.26100.0. Release y Debug 27/27 (4,46 s y 4,35 s). Modelo CORE-015: 52 comprobaciones. Host binario: 134 comprobaciones, incluido rechazo de identidad/tamaño/versión, hilo ajeno, reentrada, conflicto, drenaje y excepción de callback. Medianas por ventana Release: 7,0 ns/frame autónomo frente a 25,8 ns/frame enlazado; Debug 24,3 y 146,5 ns. Siguiente paso: pasar la observación de cambios de evidencia por la propia ruta de Traffic y demostrar en ella el drenaje y retorno autónomo; repetir la matriz sobre el SHA final.
+
+## 4. Revocación ejercitada desde Traffic
+
+`b809f5b19a652fa37b7c2f7f5f0e2dd6d63f3131` añade la llamada de observación de evidencia al fixture de Traffic. Con una revisión distinta, el receptor revoca, Traffic pasa a drenaje y un nuevo frame queda sin muestra hasta la confirmación de baja. El siguiente frame autónomo se procesa una vez. El cambio sólo toca la ruta de pruebas de Traffic y su control; el código del receptor no cambió. Se verificaron los blobs publicados y se repetirá toda la matriz con la misma reserva.
