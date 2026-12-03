@@ -42,3 +42,7 @@ Win32 Debug pasó 22/22 en las fuentes intermedias, incluida la detección de re
 Sobre `43f7b9b63f5faa1198d16998f8fd4bc14969dde8`, CTest completo pasó **22/22 Release (1,71 s)** y **22/22 Debug (2,93 s)**, con los tres casos nuevos. El host mantuvo 71 handles. La memoria privada tras calentamiento fue de 1 204 224 a 1 257 472 bytes en Release, y de 1 265 664 a 1 363 968 bytes en Debug. Ninguna serie cumplió el umbral de crecimiento persistente. En ambos controles retenidos hubo +8 handles y recuperación de la base privada y de handles al liberar.
 
 En [Actions 47042805843](https://github.com/castrorios98/vanilla-core-plus/actions/runs/47042805843) se verificó checkout del mismo SHA, GNU 15.2.0, compilación instrumentada y **7/7** en Linux con ASan, detección de fugas activada y UBSan. No se reportó diagnóstico. La comprobación de handles y memoria privada del host Windows queda separada de LSan.
+
+## Primer sondeo MSVC ASan
+
+El runtime i386 instalado se localizó. CMake usó Debug para comprobar el compilador e intentó enlazar `VCASAND.lib`, que no está disponible (LNK1104). No llegó a compilar ni ejecutar pruebas instrumentadas. Se reintentará en un directorio nuevo con la comprobación y las configuraciones limitadas a Release, pues están presentes `vcasan.lib` y el runtime i386 correspondiente. No se cambiará ni instalará la toolchain.
