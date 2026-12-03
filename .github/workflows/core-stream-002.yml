@@ -1,0 +1,18 @@
+name: CORE-STREAM-002 Windows smoke
+
+on:
+  push:
+    branches: [codex/core-stream-002]
+
+permissions:
+  contents: read
+
+jobs:
+  stream-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test external collector with a synthetic process
+        shell: powershell
+        run: ./tests/stream_capture_smoke.ps1
