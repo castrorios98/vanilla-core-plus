@@ -31,3 +31,24 @@ El piloto es opt-in. Poner los cinco archivos de los SHAs del checkpoint 1 bajo 
 | `gas/src/FuelEngine.h` | `f55483339c96a31a1eb97ce82c5fe276cf1f229d` | `09da8e937b68e94cdef67d781cd41df3c9a08a7866e3cb51a9cb87d5b2863186` |
 
 Se revisó el alcance del diff. Se reservó un job para validar Release y Debug, ejecutando sólo este piloto y controles de configuración. Todavía no se ha ejecutado CTest.
+
+## Checkpoint 3. Resultados del piloto
+
+Código probado en checkout limpio `28085153e305b5a6b05cdf257fd32b57be60a386`. MSVC 19.44.35230.0, SDK 10.0.26100.0 y CMake 3.31.6-msvc6. Win32 Release y Debug, un job y `VCP_BUILD_ASI=OFF`. Sin ruta de insumos, CTest registró exactamente las 15 pruebas anteriores. Con la ruta verificada registró esas mismas 15 más el piloto. Se compiló exclusivamente `vcp_module_integration_host` y se ejecutó `ctest -C <config> -R "^vcp_module_integration_host$" --no-tests=error --verbose --output-on-failure`. Resultado **1/1 Release (0,08 s) y 1/1 Debug (0,06 s)**, ambos código 0. Las 15 regresiones de COMPAT-006 permanecen registradas. No se volvieron a ejecutar.
+
+| Escenario verificado en ambas configuraciones | Traffic AI | GPS Plus | Gas Station |
+| --- | --- | --- | --- |
+| Core ausente | Autónomo | Autónomo | Autónomo |
+| ABI antigua incompatible | Autónomo | Autónomo | Autónomo |
+| Core sin reinicio | Autónomo | Autónomo | Autónomo |
+| Core con tick/reinicio y sin radar | Core | Autónomo | Core |
+| Core con todas las capacidades | Core | Core | Core |
+
+Todos pasaron reinicio y recuperación. El reinicio limpió resultados de Traffic y Gas y retiró la ruta y su geometría de GPS hasta el tick siguiente. Se verificaron valores de salida de los tres kernels, incluida la intersección del segmento con el radar circular. En cada escenario y configuración hubo 600 iteraciones de tick, mapa y minimapa tras reiniciar. Los contadores confirmaron una ejecución de cada cálculo por fase aplicable y que la invocación paralela de la entrada autónoma queda suprimida para los conectados. Cada ventana observó **0 asignaciones vía operadores C++** (sonda positiva de control ejecutada) y **0 cambios en contadores de operaciones y bytes leídos/escritos del proceso**. La revisión de las llamadas seleccionadas no encontró E/S ni asignación directa por C. Los contadores se limitan al ejercicio del host y no son una medición de costo nativo ni una certificación a 30 FPS.
+
+| Configuración | Host verificado | SHA-256 local |
+| --- | --- | --- |
+| Release | PE32/i386 | `8983E9C742BDF8534424237492D874EE8B62F48CBEE3F0108EDFD29A564233D8` |
+| Debug | PE32/i386 | `26534970743EE6DB0459D91B787CCA9A3731F4050171DDDC177371F180F7F47E` |
+
+Cero ASI en la carpeta de build. Turno liberado. El piloto verifica el contrato del coordinador con código portable exacto e inyecta datos por valor. Quedan pendientes la propiedad de los callbacks nativos y sus dependencias de orden, la actualización GPS en mapa de pausa, el ciclo de sesión real de cada módulo y las puertas pre-GTA. No se publicaron fuentes de los tres módulos ni se modificaron sus repositorios.
