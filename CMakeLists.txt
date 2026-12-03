@@ -239,3 +239,27 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_parser_mutation_tests)
     add_test(NAME vcp_parser_mutation_tests COMMAND vcp_parser_mutation_tests)
 endif()
+
+
+
+option(VCP_BUILD_RESILIENCE_TESTS "Enable the bounded experimental resilience suite" OFF)
+if(BUILD_TESTING AND VCP_BUILD_RESILIENCE_TESTS)
+    if(NOT TARGET vcp_abi_fixture)
+        add_library(vcp_abi_fixture STATIC tests/compat_abi/gateway.cpp)
+        target_link_libraries(vcp_abi_fixture PUBLIC vcp_compat_fixture)
+        vcp_enable_warnings(vcp_abi_fixture)
+    endif()
+    add_executable(vcp_resilience_tests tests/resilience_tests.cpp)
+    target_link_libraries(vcp_resilience_tests PRIVATE vcp_abi_fixture)
+    vcp_enable_warnings(vcp_resilience_tests)
+    add_test(NAME vcp_resilience_portable COMMAND vcp_resilience_tests)
+    set_tests_properties(vcp_resilience_portable PROPERTIES LABELS resilience TIMEOUT 90)
+
+    if(TARGET vcp_asi_smoke_host)
+        add_test(NAME vcp_resilience_resource_controls COMMAND vcp_asi_smoke_host --resource-controls)
+        add_test(NAME vcp_resilience_asi_host COMMAND vcp_asi_smoke_host --resilience
+            "$<TARGET_FILE:VanillaCorePlus>" "$<TARGET_FILE:vcp_bootstrap_failure_fixture>")
+        set_tests_properties(vcp_resilience_resource_controls PROPERTIES LABELS resilience TIMEOUT 30)
+        set_tests_properties(vcp_resilience_asi_host PROPERTIES LABELS resilience TIMEOUT 120)
+    endif()
+endif()

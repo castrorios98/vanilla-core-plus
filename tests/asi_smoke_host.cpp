@@ -1,7 +1,8 @@
 #include "vcp/bootstrap_status.hpp"
+#include "process_resources.hpp"
 
 #include <Windows.h>
-#include <psapi.h>
+#include <cwchar>
 
 #include <array>
 #include <cstdint>
@@ -23,29 +24,6 @@ Function loadExport(HMODULE module, const char* name) noexcept {
                   "Windows function pointers must have matching sizes.");
     std::memcpy(&function, &address, sizeof(function));
     return function;
-}
-
-struct Resources {
-    DWORD handles = 0;
-    SIZE_T privateBytes = 0;
-    SIZE_T workingSetBytes = 0;
-    SIZE_T peakCommitBytes = 0;
-};
-
-bool measureResources(Resources& resources) noexcept {
-    PROCESS_MEMORY_COUNTERS_EX memory{};
-    memory.cb = sizeof(memory);
-    const auto process = GetCurrentProcess();
-    if (!GetProcessHandleCount(process, &resources.handles) ||
-        !K32GetProcessMemoryInfo(process,
-                                 reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),
-                                 memory.cb)) {
-        return false;
-    }
-    resources.privateBytes = memory.PrivateUsage;
-    resources.workingSetBytes = memory.WorkingSetSize;
-    resources.peakCommitBytes = memory.PeakPagefileUsage;
-    return true;
 }
 
 } // namespace
@@ -140,11 +118,92 @@ int runCycles(const wchar_t* normalModule, const wchar_t* failureModule, int cou
     return 0;
 }
 
+
+namespace {
+
+struct RetainedResource {
+    HANDLE event{};
+    void* committed{};
+
+    bool allocate() noexcept {
+        event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        committed = VirtualAlloc(nullptr, static_cast<SIZE_T>(endurance::mib),
+                                 MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        return event != nullptr && committed != nullptr;
+    }
+
+    bool release() noexcept {
+        const bool eventReleased = !event || CloseHandle(event);
+        const bool memoryReleased = !committed || VirtualFree(committed, 0, MEM_RELEASE);
+        if (eventReleased) event = nullptr;
+        if (memoryReleased) committed = nullptr;
+        return eventReleased && memoryReleased;
+    }
+
+    ~RetainedResource() { release(); }
+};
+
+int runResourceControls() {
+    using namespace endurance;
+    // Exercise both APIs before recording the baseline.
+    RetainedResource warmup;
+    if (!warmup.allocate() || !warmup.release()) return 20;
+
+    Series balanced{}, retained{};
+    if (!measure(balanced.front())) return 21;
+    for (std::size_t i = 1; i < balanced.size(); ++i) {
+        RetainedResource control;
+        if (!control.allocate() || !control.release() || !measure(balanced[i])) return 22;
+    }
+    print("balanced_control", balanced);
+    if (retainedHandles(balanced) || privateGrowth(balanced)) return 23;
+
+    std::array<RetainedResource, sampleCount - 1> controls{};
+    if (!measure(retained.front())) return 24;
+    for (std::size_t i = 0; i < controls.size(); ++i) {
+        if (!controls[i].allocate() || !measure(retained[i + 1])) return 25;
+    }
+    print("retained_control", retained);
+    for (auto& control : controls) if (!control.release()) return 26;
+    Resources after{};
+    if (!measure(after)) return 27;
+    std::cout << "control_after_release handles=" << after.handles
+              << " private_bytes=" << after.privateBytes << '\n';
+    const auto& baseline = retained.front();
+    const auto& peak = retained.back();
+    const bool measuredHandleDelta = peak.handles == baseline.handles + controls.size();
+    const bool releaseRecovered = after.handles == baseline.handles &&
+        after.privateBytes <= baseline.privateBytes + mib;
+    if (!retainedHandles(retained) || !privateGrowth(retained) ||
+        !measuredHandleDelta || !releaseRecovered) return 28;
+    return 0;
+}
+
+int runEndurance(const wchar_t* normal, const wchar_t* failure) {
+    constexpr int pairsPerWindow = 60;
+    endurance::Series samples{};
+    // Reuse the existing concurrent initializer and unload oracles.
+    if (const int result = runCycles(normal, failure, pairsPerWindow)) return result;
+    if (!endurance::measure(samples.front())) return 29;
+    for (std::size_t i = 1; i < samples.size(); ++i) {
+        if (const int result = runCycles(normal, failure, pairsPerWindow)) return result;
+        if (!endurance::measure(samples[i])) return 30;
+    }
+    std::cout << pairsPerWindow << " pairs per interval; two module cycles per pair\n";
+    endurance::print("asi_host", samples);
+    if (endurance::retainedHandles(samples) || endurance::privateGrowth(samples)) return 31;
+    return 0;
+}
+
+} // namespace
+
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 2 && std::wcscmp(argv[1], L"--resource-controls") == 0) return runResourceControls();
+    if (argc == 4 && std::wcscmp(argv[1], L"--resilience") == 0) return runEndurance(argv[2], argv[3]);
     if (argc != 3) return 1;
 
     constexpr int cyclesPerWindow = 20;
-    std::array<Resources, 4> observations{};
+    std::array<endurance::Resources, 4> observations{};
     if (const int warmup = runCycles(argv[1], argv[2], cyclesPerWindow)) {
         return warmup;
     }
@@ -154,7 +213,7 @@ int wmain(int argc, wchar_t** argv) {
                 return result;
             }
         }
-        if (!measureResources(observations[i])) {
+        if (!endurance::measure(observations[i])) {
             std::cerr << "Could not measure process resources: " << GetLastError() << '\n';
             return 10;
         }
