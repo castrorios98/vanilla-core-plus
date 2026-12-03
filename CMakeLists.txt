@@ -4,6 +4,12 @@ project(VanillaCorePlus LANGUAGES CXX)
 
 include(CTest)
 
+if(BUILD_TESTING)
+    add_test(NAME vcp_pre_gta_protocol
+        COMMAND "${CMAKE_COMMAND}" "-Dsource_dir=${CMAKE_CURRENT_SOURCE_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_pre_gta_protocol.cmake")
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
