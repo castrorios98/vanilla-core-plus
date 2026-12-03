@@ -58,3 +58,61 @@ Los tres objetivos y sus módulos instrumentados compilaron en Release. El enlaz
 ## ASan Win32 ejecutado; señal sólo en el host instrumentado
 
 La DLL app-local permitió ejecutar. Con ASan por defecto, el estrés portable y el control equilibrado/retención pasaron (2/3 del conjunto). El host terminó sus comprobaciones funcionales sin diagnóstico ASan ni aumento de handles (99 constantes), pero el detector de memoria privada marcó crecimiento de 299 290 624 a 418 099 200 bytes (+118 808 576), y el test falló por ese oráculo. El dato no atribuye por sí mismo una fuga. La diferencia con Win32 ordinario permite contrastar la hipótesis de cuarentena del asignador de ASan con una repetición dirigida, conservando la corrida por defecto como evidencia.
+
+## Resultados finales reproducibles
+
+**Rama probada:** `codex/core-resilience`. **SHA exacto de pruebas:** `43f7b9b63f5faa1198d16998f8fd4bc14969dde8`. **Árbol de ese commit y del índice local verificado:** `f90b6b12938512fbf17381dc8b5da91f7d636a99`. Los checkpoints posteriores sólo añaden documentación. Pruebas locales con CMake 3.31.6-msvc6, MSVC 19.44.35230.0 y Windows SDK 10.0.26100.0. El ejecutable host y su ASI se verificaron en ambas configuraciones como PE32 i386 (`014C/010B`). Los binarios quedaron en el workspace aislado.
+
+| Entorno y alcance | Resultado |
+| --- | --- |
+| Win32 Release, CTest completo | 22/22, 1,71 s |
+| Win32 Debug, CTest completo | 22/22, 2,93 s |
+| Linux GNU 15.2.0, suite portable con ASan/LSan/UBSan | 7/7, 1,31 s, sin diagnósticos. [Actions 47042805843](https://github.com/castrorios98/vanilla-core-plus/actions/runs/47042805843) |
+| Win32 MSVC ASan Release, cuarentena predeterminada | 2/3. Pasaron estrés portable y controles. Host: falló el detector de crecimiento privado, sin diagnósticos de acceso de ASan. |
+| Win32 MSVC ASan Release, sólo host, cuarentena global 32 MiB y local 256 KiB | 1/1 en una comparación diagnóstica con ambos límites confirmados en el log. No reemplaza la corrida predeterminada. |
+
+**Carga por configuración.** El host ensayó 540 pares, 60 de calentamiento y 480 observados. Cada par carga, inicializa con ocho llamadas concurrentes y descarga el ASI en host desconocido y la DLL de fallo de inspección. Total: 1 080 ciclos de módulo por configuración. El escenario portable completó 400 reinicios, 80 de calentamiento y 320 medidos, con 16 altas y 16 bajas Tick por reinicio más un suscriptor de reinicio. Los controles comprobaron entrega exacta, retirada ocupada, ausencia de entrega tras baja, época previa rechazada, saturación y recuperación. Se verificaron las vueltas de log y frametime y el registro lleno. La instrumentación de Windows sólo observa su propio proceso.
+
+### Recursos tras calentamiento
+
+Cada serie está en KiB privados comprometidos (`PrivateUsage / 1024`), con el primer punto tomado después de calentar. Working set y pico de compromiso se registran como columnas separadas en CTest. Un aumento de working set o pico puede coexistir con liberación de objetos. La memoria comprometida tampoco distingue objetos vivos de páginas retenidas por un asignador. [Contadores de memoria de Windows](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex)
+
+| Proceso | Handles en sus nueve observaciones | KiB privados por observación (0–8) |
+| --- | ---: | --- |
+| Portable Release | 70 | 1084 en todas |
+| Portable Debug | 70 | 1080 en todas |
+| Host Release | 71 | 1176, 1204, 1228, 1228, 1228, 1228, 1228, 1228, 1228 |
+| Host Debug | 71 | 1236, 1236, 1260, 1260, 1260, 1260, 1264, 1332, 1332 |
+| Host ASan predeterminado | 99 | 292276, 304724, 320252, 334752, 349256, 362728, 380296, 393764, 408300 |
+| Host ASan cuarentena acotada | 100 | 291356, 303900, 316440, 317692, 317928, 318160, 318380, 318604, 318864 |
+
+El control equilibrado mantuvo su línea base. El control retenido sin ASan pasó de 70 a 78 handles, sumó 8 MiB comprometidos por `VirtualAlloc` más 16 KiB de variación observada y volvió exactamente a su base al liberar. Con ASan predeterminado el control también detectó y liberó las retenciones inducidas. Los handles son un recuento neto. La descarga se verificó en cada ciclo y se tomaron muestras con los threads reunidos y ambos módulos descargados.
+
+El host ASan predeterminado creció 113,3 MiB tras calentamiento, mientras que la repetición con cuarentena acotada creció 26,9 MiB y se aplanó después de las primeras tres ventanas. El crecimiento estándar de Release y Debug fue de 52 y 96 KiB. La sensibilidad a la cuarentena apoya la hipótesis de retención del asignador instrumentado; la serie por defecto queda como fallo del oráculo y no acredita por sí sola una fuga del código. Tampoco se puede excluir una fuga pequeña por debajo de la resolución o un modo no ejercitado. La comparación acotada cambia la ventana de detección de usos tras liberar. LSan sólo se ejercitó en Linux portable. El runtime de Windows informó avisos de interceptación para `atoll` y `strtoll` en la repetición verbosa, y el enlace emitió LNK4302 por información de depuración incompleta. [Limitaciones de ASan de MSVC](https://learn.microsoft.com/en-us/cpp/sanitizers/asan-known-issues?view=msvc-170)
+
+### Coste de callbacks y posible acumulación
+
+Cada ventana informa la mediana de tres lotes de 4096 publicaciones del coordinador, primero vacío y luego con 16 callbacks triviales que comprueban fase, época y secuencia. La publicación incluye el despacho y las comprobaciones de entrega del fixture. No mide trabajo de mods ni coste por frame en GTA.
+
+| Configuración | Vacío, rango de las ocho medianas (ns/publicación) | Con 16, rango (ns/publicación) | Mediana de ventanas 1–3 → 6–8 con 16 |
+| --- | ---: | ---: | ---: |
+| Release | 14,26–16,19 | 99,56–122,31 | 100,51 → 100,42 |
+| Debug | 244,24–255,13 | 487,31–493,77 | 489,21 → 492,60 |
+
+La pequeña diferencia entre grupos Debug (0,69 %) no permite separar variación normal del planificador de una deriva real en esta prueba. Release no mostró un aumento entre los grupos.
+
+### Reproducción
+
+Usar un checkout aislado del SHA indicado y Visual Studio con MSVC Win32. Compilar y probar de forma serial.
+
+```powershell
+cmake -S . -B build-resilience -G "Visual Studio 17 2022" -A Win32 -DBUILD_TESTING=ON -DVCP_BUILD_ASI=ON -DVCP_BUILD_RESILIENCE_TESTS=ON
+cmake --build build-resilience --config Release --parallel 1
+ctest --test-dir build-resilience -C Release --parallel 1 --no-tests=error -V
+cmake --build build-resilience --config Debug --parallel 1
+ctest --test-dir build-resilience -C Debug --parallel 1 --no-tests=error -V
+```
+
+Añadir `-L resilience` para los tres casos experimentales. En Linux, el workflow de esta rama especifica las opciones de sanitizadores. Para MSVC ASan se usó un build separado Win32 con `-DCMAKE_CONFIGURATION_TYPES=Release -DCMAKE_TRY_COMPILE_CONFIGURATION=Release`, `-DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /GR /EHsc /fsanitize=address /Zi"` y `/INCREMENTAL:NO` para enlazar ejecutables y DLL. Se construyeron `vcp_resilience_tests` y `vcp_asi_smoke_host` (incluidos sus módulos). El runtime i386 existente, con SHA-256 `73B8130EC44BA2A0C37A2519B8D377EE0C8E69789750869A59C06D2C940B31D1`, se copió junto a los binarios de prueba en el build aislado. Se usó `ASAN_OPTIONS=halt_on_error=1` en la corrida predeterminada y se añadieron `quarantine_size_mb=32:thread_local_quarantine_size_kb=256:verbosity=1` para la comparación dirigida, sin cambiar el código. CTest tiene tiempos máximos de 90 s (portable), 30 s (controles) y 120 s (host).
+
+Turno local liberado. No se ejecutó GTA, no hubo cambios en el motor, elevación, instalación de componentes ni merge. La prueba acotada no acredita estabilidad prolongada, coexistencia en juego ni una puerta pre-GTA de instalación.
