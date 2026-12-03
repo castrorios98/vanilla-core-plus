@@ -267,3 +267,34 @@ if(BUILD_TESTING AND VCP_BUILD_RESILIENCE_TESTS)
         set_tests_properties(vcp_resilience_asi_host PROPERTIES LABELS resilience TIMEOUT 120)
     endif()
 endif()
+
+if(BUILD_TESTING)
+    add_executable(vcp_coop_producer_model prototypes/cooperative/coop_producer_test.cpp)
+    target_link_libraries(vcp_coop_producer_model PRIVATE Threads::Threads)
+    vcp_enable_warnings(vcp_coop_producer_model)
+    add_test(NAME vcp_coop_producer_model COMMAND vcp_coop_producer_model)
+endif()
+
+if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+    add_library(vcp_private_traffic_receiver SHARED
+        tests/coop_private/receiver.cpp tests/coop_private/receiver.def)
+    target_include_directories(vcp_private_traffic_receiver PRIVATE include "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(vcp_private_traffic_receiver PRIVATE Threads::Threads)
+    vcp_enable_warnings(vcp_private_traffic_receiver)
+
+    add_executable(vcp_private_traffic_host tests/coop_private/host.cpp)
+    target_include_directories(vcp_private_traffic_host PRIVATE include)
+    target_link_libraries(vcp_private_traffic_host PRIVATE Threads::Threads)
+    add_dependencies(vcp_private_traffic_host vcp_private_traffic_receiver)
+    vcp_enable_warnings(vcp_private_traffic_host)
+
+    add_executable(vcp_private_traffic_layout_c tests/coop_private/layout.c)
+    target_include_directories(vcp_private_traffic_layout_c PRIVATE include)
+    set_target_properties(vcp_private_traffic_layout_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
+    vcp_enable_warnings(vcp_private_traffic_layout_c)
+
+    add_test(NAME vcp_private_traffic_layout_c COMMAND vcp_private_traffic_layout_c)
+    add_test(NAME vcp_private_traffic_host COMMAND vcp_private_traffic_host
+        "$<TARGET_FILE:vcp_private_traffic_receiver>")
+    set_tests_properties(vcp_private_traffic_host PROPERTIES TIMEOUT 30)
+endif()
