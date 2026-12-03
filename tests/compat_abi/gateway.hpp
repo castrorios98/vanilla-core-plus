@@ -13,12 +13,15 @@ public:
     Gateway(const Gateway&) = delete;
     Gateway& operator=(const Gateway&) = delete;
 
-    VcpAbiResult mount(Coordinator& provider) noexcept;
+    VcpAbiResult mount(Coordinator& provider, std::uint32_t project = VCP_ABI_PROJECT_CORE_PLUS) noexcept;
     VcpAbiResult retire(std::uint64_t generation) noexcept;
     VcpAbiResult publish(std::uint64_t generation, std::uint32_t site, Tick tick) noexcept;
 
     VcpAbiResult discover(std::uint32_t required, std::uint32_t optional,
                           VcpAbiProviderV1* out, std::uint32_t size) noexcept;
+    VcpAbiResult discoverProject(std::uint32_t project, std::uint32_t required,
+                                std::uint32_t optional, VcpAbiProviderV1* out,
+                                std::uint32_t size) noexcept;
     VcpAbiResult subscribe(const VcpAbiSubscribeV1* request, VcpAbiSubscriptionV1* out,
                            std::uint32_t size) noexcept;
     VcpAbiResult unsubscribe(const VcpAbiSubscriptionV1* token) noexcept;
@@ -27,6 +30,7 @@ private:
     struct Provider {
         Coordinator* implementation{};
         std::uint64_t generation{};
+        std::uint32_t project{};
         std::uint32_t capabilities{};
         bool conflict{};
     };
@@ -39,6 +43,9 @@ private:
     };
 
     VcpAbiResult guard() const noexcept;
+    VcpAbiResult discoverFor(std::uint32_t project, std::uint32_t required,
+                             std::uint32_t optional, VcpAbiProviderV1* out,
+                             std::uint32_t size) noexcept;
     Provider* lookup(std::uint64_t generation) noexcept;
     bool current(Provider& provider) noexcept;
     static void VCP_COMPAT_CALL deliver(void* context, std::uint32_t site,

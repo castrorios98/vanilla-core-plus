@@ -32,8 +32,10 @@ Discovery discover(const VcpCompatApi* first, const VcpCompatApi* second,
 }
 
 Coordinator::Coordinator(SiteLedger& ledger, std::uint64_t generation,
-                         std::uint64_t initialEpoch, std::uint32_t sites) noexcept
+                         std::uint64_t initialEpoch, std::uint32_t sites,
+                         std::uint64_t firstSerial) noexcept
     : ledger_(ledger), generation_(generation), sites_(sites), epoch_(initialEpoch),
+      nextSerial_(firstSerial),
       brokers_{TickBroker{generation, TickOrder::Owner},
                TickBroker{generation, TickOrder::Owner},
                TickBroker{generation, TickOrder::Owner},
@@ -41,7 +43,7 @@ Coordinator::Coordinator(SiteLedger& ledger, std::uint64_t generation,
 
 Result Coordinator::start() noexcept {
     if (!ledger_.onHostThread()) return Result::WrongThread;
-    if (started_ || !generation_ || !epoch_ || !sites_ ||
+    if (started_ || !generation_ || !epoch_ || !sites_ || !nextSerial_ ||
         (sites_ & ~static_cast<std::uint32_t>(VCP_COMPAT_ALL_SITES))) return Result::Invalid;
     if (!ledger_.claim(generation_)) return Result::Conflict;
     started_ = active_ = true;
@@ -64,9 +66,8 @@ Result Coordinator::subscribe(std::uint32_t site, std::uint32_t owner,
         !owner || !callback) return Result::Invalid;
     auto slot = std::find_if(slots_.begin(), slots_.end(),
                             [](const Slot& entry) { return !entry.serial; });
-    if (slot == slots_.end() || nextSerial_ == std::numeric_limits<std::uint64_t>::max()) {
-        return Result::Rejected;
-    }
+    if (nextSerial_ == std::numeric_limits<std::uint64_t>::max()) return Result::Capacity;
+    if (slot == slots_.end()) return Result::Rejected;
     Subscription brokerToken{};
     if (brokers_[site].subscribe(owner, notify, &*slot, brokerToken) != TickResult::Ok) {
         return Result::Rejected;

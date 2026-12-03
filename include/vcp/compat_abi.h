@@ -12,6 +12,7 @@
 #define VCP_ABI_QUERY_SYMBOL "VanillaPlus_QueryAbi"
 #define VCP_ABI_MAJOR 1u
 #define VCP_ABI_MINOR 0u
+#define VCP_ABI_MINOR_PROJECT_ID 1u
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +34,21 @@ enum {
     VCP_ABI_CAPACITY = 11,
     VCP_ABI_CONFLICT = 12,
     VCP_ABI_REJECTED = 13
+};
+
+/* Shared project IDs. Zero is invalid. IDs are never recycled, and identify
+ * cooperative modules without authenticating them. They are independent of
+ * provider generations, capabilities and native drawing priority. */
+enum {
+    VCP_ABI_PROJECT_CORE_PLUS = 1,
+    VCP_ABI_PROJECT_TRAFFIC_AI = 2,
+    VCP_ABI_PROJECT_GAS_STATION = 3,
+    VCP_ABI_PROJECT_GPS = 4,
+    VCP_ABI_PROJECT_POLICE_AI = 5,
+    VCP_ABI_PROJECT_CAR_OWNER = 6,
+    VCP_ABI_PROJECT_VEHICLE_PHYSICS = 7,
+    VCP_ABI_PROJECT_RADAR_PLUS = 8,
+    VCP_ABI_PROJECT_GRAPHICS_PLUS = 9
 };
 
 enum {
@@ -57,6 +73,9 @@ typedef struct VcpAbiProviderV1 {
     uint32_t negotiated;
 } VcpAbiProviderV1;
 
+/* Zero and UINT64_MAX are reserved for both token components. Fail closed
+ * before exhaustion. Never reuse a generation in the same resident gateway
+ * or a serial within a generation. Existing tokens still allow removal. */
 typedef struct VcpAbiSubscriptionV1 {
     uint64_t generation;
     uint64_t serial;
@@ -69,7 +88,12 @@ typedef struct VcpAbiEventV1 {
     uint64_t sequence;
 } VcpAbiEventV1;
 
-typedef void (VCP_ABI_CALL *VcpAbiCallbackV1)(void*, const VcpAbiEventV1*);
+/* The owner thread invokes callbacks synchronously with a read-only borrowed
+ * event. Keep the callback non-blocking and let no exception cross the ABI.
+ * Never reenter the gateway, detach, or unload from a callback. The consumer
+ * keeps its module and userdata alive until unsubscribe confirms removal
+ * outside dispatch on the owner thread. A failed removal retains ownership. */
+typedef void (VCP_ABI_CALL *VcpAbiCallbackV1)(void* userdata, const VcpAbiEventV1* event);
 
 typedef struct VcpAbiSubscribeV1 {
     uint32_t struct_size;
@@ -96,8 +120,23 @@ typedef struct VcpAbiTableV1 {
     VcpAbiRegisterV1 subscribe;
     VcpAbiUnregisterV1 unsubscribe;
 } VcpAbiTableV1;
+
+/* Select a known project before negotiating capabilities. Multiple providers
+ * remain AMBIGUOUS even if only one matches. A single provider with another
+ * identity is UNSUPPORTED. No result authorizes installing a fallback hook. */
+typedef VcpAbiResult (VCP_ABI_CALL *VcpAbiDiscoverProjectV1)(
+    uint32_t project, uint32_t required, uint32_t optional,
+    VcpAbiProviderV1* out, uint32_t out_size);
+
+typedef struct VcpAbiTableV1_1 {
+    VcpAbiTableV1 v1;
+    VcpAbiDiscoverProjectV1 discover_project;
+} VcpAbiTableV1_1;
 #pragma pack(pop)
 
+/* Request 0 for the original 28-byte view. Explicitly request minor 1 with
+ * &extended.v1 and sizeof(extended) for the 32-byte view. Failures preserve
+ * the caller's output. Bytes beyond the negotiated prefix stay untouched. */
 typedef VcpAbiResult (VCP_ABI_CALL *VcpAbiQuery)(
     uint32_t major, uint32_t min_minor, VcpAbiTableV1* out, uint32_t out_size);
 
@@ -116,6 +155,9 @@ VCP_ABI_ASSERT(offsetof(VcpAbiTableV1, reserved) == 12);
 VCP_ABI_ASSERT(offsetof(VcpAbiTableV1, discover) == 16);
 VCP_ABI_ASSERT(offsetof(VcpAbiTableV1, subscribe) == 20);
 VCP_ABI_ASSERT(offsetof(VcpAbiTableV1, unsubscribe) == 24);
+VCP_ABI_ASSERT(sizeof(VcpAbiTableV1_1) == 32);
+VCP_ABI_ASSERT(offsetof(VcpAbiTableV1_1, v1) == 0);
+VCP_ABI_ASSERT(offsetof(VcpAbiTableV1_1, discover_project) == 28);
 VCP_ABI_ASSERT(sizeof(VcpAbiProviderV1) == 24);
 VCP_ABI_ASSERT(offsetof(VcpAbiProviderV1, generation) == 8);
 VCP_ABI_ASSERT(offsetof(VcpAbiProviderV1, capabilities) == 16);

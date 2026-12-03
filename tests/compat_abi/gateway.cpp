@@ -1,11 +1,18 @@
 #include "gateway.hpp"
 
 #include <algorithm>
+#include <cstring>
+#include <limits>
 
 namespace vcp::compat::abi {
 namespace {
 
 constexpr auto all = static_cast<std::uint32_t>(VCP_ABI_CAP_ALL_V1);
+constexpr auto counterEnd = std::numeric_limits<std::uint64_t>::max();
+
+bool knownProject(std::uint32_t project) noexcept {
+    return project >= VCP_ABI_PROJECT_CORE_PLUS && project <= VCP_ABI_PROJECT_GRAPHICS_PLUS;
+}
 static_assert(VCP_ABI_TICK == static_cast<int>(VCP_COMPAT_TICK));
 static_assert(VCP_ABI_RADAR_MAP == static_cast<int>(VCP_COMPAT_RADAR_MAP));
 static_assert(VCP_ABI_RADAR_MINIMAP == static_cast<int>(VCP_COMPAT_RADAR_MINIMAP));
@@ -20,6 +27,7 @@ VcpAbiResult translate(Result result) noexcept {
     case Result::Conflict: return VCP_ABI_CONFLICT;
     case Result::WrongThread: return VCP_ABI_WRONG_THREAD;
     case Result::Rejected: return VCP_ABI_REJECTED;
+    case Result::Capacity: return VCP_ABI_CAPACITY;
     }
     return VCP_ABI_REJECTED;
 }
@@ -50,15 +58,17 @@ bool Gateway::current(Provider& provider) noexcept {
     return !provider.conflict;
 }
 
-VcpAbiResult Gateway::mount(Coordinator& provider) noexcept {
+VcpAbiResult Gateway::mount(Coordinator& provider, std::uint32_t project) noexcept {
     if (auto status = guard(); status != VCP_ABI_OK) return status;
+    if (!knownProject(project)) return VCP_ABI_INVALID;
     const auto identity = provider.identity();
     if (!identity.generation) return VCP_ABI_CONFLICT;
+    if (identity.generation == counterEnd) return VCP_ABI_CAPACITY;
     if (identity.generation <= lastGeneration_) return VCP_ABI_STALE;
     const auto slot = std::find_if(providers_.begin(), providers_.end(),
                                    [](const Provider& row) { return !row.implementation; });
     if (slot == providers_.end()) return VCP_ABI_CAPACITY;
-    *slot = {&provider, identity.generation, identity.sites, false};
+    *slot = {&provider, identity.generation, project, identity.sites, false};
     lastGeneration_ = identity.generation;
     ++providerCount_;
     return VCP_ABI_OK;
@@ -77,6 +87,22 @@ VcpAbiResult Gateway::retire(std::uint64_t generation) noexcept {
 
 VcpAbiResult Gateway::discover(std::uint32_t required, std::uint32_t optional,
                                VcpAbiProviderV1* out, std::uint32_t size) noexcept {
+    return discoverFor(0, required, optional, out, size);
+}
+
+VcpAbiResult Gateway::discoverProject(std::uint32_t project, std::uint32_t required,
+                                      std::uint32_t optional, VcpAbiProviderV1* out,
+                                      std::uint32_t size) noexcept {
+    if (!knownProject(project)) {
+        const auto status = guard();
+        return status == VCP_ABI_OK ? VCP_ABI_INVALID : status;
+    }
+    return discoverFor(project, required, optional, out, size);
+}
+
+VcpAbiResult Gateway::discoverFor(std::uint32_t project, std::uint32_t required,
+                                  std::uint32_t optional, VcpAbiProviderV1* out,
+                                  std::uint32_t size) noexcept {
     if (auto status = guard(); status != VCP_ABI_OK) return status;
     if (!out) return VCP_ABI_INVALID;
     if (size < sizeof(*out)) return VCP_ABI_BUFFER_TOO_SMALL;
@@ -85,6 +111,7 @@ VcpAbiResult Gateway::discover(std::uint32_t required, std::uint32_t optional,
     auto slot = std::find_if(providers_.begin(), providers_.end(),
                              [](const Provider& row) { return row.implementation != nullptr; });
     if (!current(*slot)) return VCP_ABI_CONFLICT;
+    if (project && slot->project != project) return VCP_ABI_UNSUPPORTED;
     if ((required & slot->capabilities) != required) return VCP_ABI_UNSUPPORTED;
     *out = {sizeof(*out), 0, slot->generation, slot->capabilities,
             (required | optional) & slot->capabilities};
@@ -173,6 +200,12 @@ static VcpAbiResult VCP_ABI_CALL discover(uint32_t required, uint32_t optional,
     return vcp::compat::abi::gateway().discover(required, optional, out, size);
 }
 
+static VcpAbiResult VCP_ABI_CALL discoverProject(uint32_t project, uint32_t required,
+                                                uint32_t optional, VcpAbiProviderV1* out,
+                                                uint32_t size) noexcept {
+    return vcp::compat::abi::gateway().discoverProject(project, required, optional, out, size);
+}
+
 static VcpAbiResult VCP_ABI_CALL subscribe(const VcpAbiSubscribeV1* request,
                                           VcpAbiSubscriptionV1* out, uint32_t size) noexcept {
     return vcp::compat::abi::gateway().subscribe(request, out, size);
@@ -186,8 +219,18 @@ VcpAbiResult VCP_ABI_CALL VanillaPlus_QueryAbi(uint32_t major, uint32_t minMinor
                                              VcpAbiTableV1* out, uint32_t size) noexcept {
     if (!out) return VCP_ABI_INVALID;
     if (size < sizeof(*out)) return VCP_ABI_BUFFER_TOO_SMALL;
-    if (major != VCP_ABI_MAJOR || minMinor > VCP_ABI_MINOR) return VCP_ABI_VERSION;
-    *out = {sizeof(*out), VCP_ABI_MAJOR, VCP_ABI_MINOR, 0, discover, subscribe, unsubscribe};
+    if (major != VCP_ABI_MAJOR || minMinor > VCP_ABI_MINOR_PROJECT_ID) return VCP_ABI_VERSION;
+    const VcpAbiTableV1 legacy{
+        sizeof(*out), VCP_ABI_MAJOR, VCP_ABI_MINOR, 0, discover, subscribe, unsubscribe};
+    if (minMinor == VCP_ABI_MINOR) {
+        *out = legacy;
+        return VCP_ABI_OK;
+    }
+    if (size < sizeof(VcpAbiTableV1_1)) return VCP_ABI_BUFFER_TOO_SMALL;
+    VcpAbiTableV1_1 extended{legacy, discoverProject};
+    extended.v1.struct_size = sizeof(extended);
+    extended.v1.minor = VCP_ABI_MINOR_PROJECT_ID;
+    std::memcpy(static_cast<void*>(out), &extended, sizeof(extended));
     return VCP_ABI_OK;
 }
 

@@ -42,11 +42,17 @@ int main() {
     CHECK(VanillaPlus_QueryAbi(1, 0, nullptr, 0) == VCP_ABI_INVALID);
     CHECK(VanillaPlus_QueryAbi(1, 0, &api, 27) == VCP_ABI_BUFFER_TOO_SMALL);
     CHECK(VanillaPlus_QueryAbi(2, 0, &api, sizeof(api)) == VCP_ABI_VERSION);
-    CHECK(VanillaPlus_QueryAbi(1, 1, &api, sizeof(api)) == VCP_ABI_VERSION);
+    CHECK(VanillaPlus_QueryAbi(1, 2, &api, sizeof(api)) == VCP_ABI_VERSION);
+    CHECK(VanillaPlus_QueryAbi(1, 1, &api, sizeof(api)) == VCP_ABI_BUFFER_TOO_SMALL);
     CHECK(api.struct_size == 0 && tableBuffer.tail == 0xA5A5);
     CHECK(VanillaPlus_QueryAbi(1, 0, &api, sizeof(tableBuffer)) == VCP_ABI_OK);
     CHECK(api.struct_size == 28 && api.major == 1 && api.minor == 0 && api.reserved == 0);
     CHECK(tableBuffer.tail == 0xA5A5);
+    struct ExtendedBuffer { VcpAbiTableV1_1 table{}; uint32_t tail = 0xFACE; } extendedBuffer;
+    auto& extendedApi = extendedBuffer.table;
+    CHECK(VanillaPlus_QueryAbi(1, 1, &extendedApi.v1, sizeof(extendedBuffer)) == VCP_ABI_OK);
+    CHECK(extendedApi.v1.struct_size == 32 && extendedApi.v1.minor == 1 &&
+          extendedApi.discover_project && extendedBuffer.tail == 0xFACE);
 
     struct ProviderBuffer { VcpAbiProviderV1 provider{}; uint32_t tail = 0xCAFE; } providerBuffer;
     auto& description = providerBuffer.provider;
@@ -67,7 +73,9 @@ int main() {
     Coordinator second(otherLedger, 2, 1);
     CHECK(first->start() == Result::Ok && host.mount(*first) == VCP_ABI_OK);
     CHECK(host.mount(*first) == VCP_ABI_STALE);
-    CHECK(second.start() == Result::Ok && host.mount(second) == VCP_ABI_OK);
+    CHECK(second.start() == Result::Ok && host.mount(second, VCP_ABI_PROJECT_GPS) == VCP_ABI_OK);
+    CHECK(extendedApi.discover_project(VCP_ABI_PROJECT_CORE_PLUS, 0, 0, &description,
+                                       sizeof(description)) == VCP_ABI_AMBIGUOUS);
     CHECK(api.discover(VCP_ABI_CAP_TICK, 0, &description, sizeof(description)) == VCP_ABI_AMBIGUOUS);
     VcpAbiSubscribeV1 request{sizeof(request), 0, 1, VCP_ABI_TICK, 10, discard, nullptr};
     VcpAbiSubscriptionV1 output{99, 77};
@@ -82,6 +90,11 @@ int main() {
     CHECK(description.struct_size == 24 && description.reserved == 0 &&
           description.generation == 1 && description.capabilities == limited &&
           description.negotiated == limited && providerBuffer.tail == 0xCAFE);
+    CHECK(extendedApi.discover_project(0, 0, 0, &description, sizeof(description)) == VCP_ABI_INVALID);
+    CHECK(extendedApi.discover_project(VCP_ABI_PROJECT_GPS, 0, 0, &description,
+                                       sizeof(description)) == VCP_ABI_UNSUPPORTED);
+    CHECK(extendedApi.discover_project(VCP_ABI_PROJECT_CORE_PLUS, limited, 0, &description,
+                                       sizeof(description)) == VCP_ABI_OK);
     request.generation = description.generation;
     request.site = VCP_ABI_RADAR_MAP;
     CHECK(api.subscribe(&request, &output, sizeof(output)) == VCP_ABI_UNSUPPORTED);
@@ -106,13 +119,16 @@ int main() {
     CHECK(api.subscribe(&request, &output, sizeof(output)) == VCP_ABI_DUPLICATE);
     CHECK(output.generation == 99 && output.serial == 77);
 
-    VcpAbiResult wrongDetach = VCP_ABI_OK, wrongPublish = VCP_ABI_OK;
+    VcpAbiResult wrongDetach = VCP_ABI_OK, wrongPublish = VCP_ABI_OK, wrongDiscover = VCP_ABI_OK;
     std::thread worker([&] {
         wrongDetach = api.unsubscribe(&callback.token);
         wrongPublish = host.publish(1, VCP_ABI_TICK, {1, 1});
+        wrongDiscover = extendedApi.discover_project(VCP_ABI_PROJECT_CORE_PLUS, 0, 0,
+                                                       &description, sizeof(description));
     });
     worker.join();
-    CHECK(wrongDetach == VCP_ABI_WRONG_THREAD && wrongPublish == VCP_ABI_WRONG_THREAD);
+    CHECK(wrongDetach == VCP_ABI_WRONG_THREAD && wrongPublish == VCP_ABI_WRONG_THREAD &&
+          wrongDiscover == VCP_ABI_WRONG_THREAD);
     CHECK(host.retire(1) == VCP_ABI_BUSY);
     CHECK(host.publish(1, VCP_ABI_TICK, {1, 1}) == VCP_ABI_OK);
     CHECK(callback.count == 1 && callback.unsubscribeResult == VCP_ABI_BUSY &&
@@ -136,5 +152,29 @@ int main() {
     CHECK(api.discover(VCP_ABI_CAP_TICK, 0, &description, sizeof(description)) == VCP_ABI_OK);
     CHECK(description.generation == 3 && api.unsubscribe(&callback.token) == VCP_ABI_STALE);
     CHECK(host.retire(3) == VCP_ABI_OK);
+    constexpr auto limit = UINT64_MAX;
+    Coordinator exhaustedGeneration(otherLedger, limit, 1, limited);
+    CHECK(exhaustedGeneration.start() == Result::Ok);
+    CHECK(host.mount(exhaustedGeneration) == VCP_ABI_CAPACITY);
+    CHECK(exhaustedGeneration.close() == Result::Ok);
+    Coordinator lastProvider(ledger, limit - 1, 1, limited, limit - 1);
+    CHECK(lastProvider.start() == Result::Ok && host.mount(lastProvider) == VCP_ABI_OK);
+    request.generation = limit - 1;
+    request.callback = discard;
+    request.userdata = nullptr;
+    VcpAbiSubscriptionV1 lastToken{};
+    CHECK(api.subscribe(&request, &lastToken, sizeof(lastToken)) == VCP_ABI_OK);
+    CHECK(lastToken.generation == limit - 1 && lastToken.serial == limit - 1);
+    ++request.consumer;
+    CHECK(api.subscribe(&request, &output, sizeof(output)) == VCP_ABI_CAPACITY);
+    CHECK(output.generation == 99 && output.serial == 77);
+    CHECK(api.unsubscribe(&lastToken) == VCP_ABI_OK);
+    CHECK(api.unsubscribe(&lastToken) == VCP_ABI_STALE);
+    CHECK(host.retire(limit - 1) == VCP_ABI_OK);
+    // Give the wrapped candidate a fresh ledger so only the gateway rejects it.
+    SiteLedger freshLedger(original, original);
+    Coordinator wrappedCandidate(freshLedger, 4, 1, limited);
+    CHECK(wrappedCandidate.start() == Result::Ok && host.mount(wrappedCandidate) == VCP_ABI_STALE);
+    CHECK(wrappedCandidate.close() == Result::Ok);
     std::cout << "ABI negotiation, bounds, stale references, ownership and safe retry passed\n";
 }

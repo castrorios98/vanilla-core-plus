@@ -9,7 +9,7 @@
 
 namespace vcp::compat {
 
-enum class Result { Ok, Invalid, Busy, NotActive, Conflict, WrongThread, Rejected };
+enum class Result { Ok, Invalid, Busy, NotActive, Conflict, WrongThread, Rejected, Capacity };
 enum class Discovery { Absent, Available, Incompatible, Ambiguous };
 
 // One synthetic byte array per site. No address space or write API is exposed.
@@ -44,7 +44,8 @@ public:
     };
     Coordinator(SiteLedger& ledger, std::uint64_t generation,
                 std::uint64_t initialEpoch,
-                std::uint32_t sites = VCP_COMPAT_ALL_SITES) noexcept;
+                std::uint32_t sites = VCP_COMPAT_ALL_SITES,
+                std::uint64_t firstSerial = 1) noexcept;
     Coordinator(const Coordinator&) = delete;
     Coordinator& operator=(const Coordinator&) = delete;
 
@@ -73,7 +74,7 @@ private:
     const std::uint64_t generation_;
     const std::uint32_t sites_;
     std::uint64_t epoch_;
-    std::uint64_t nextSerial_ = 1;
+    std::uint64_t nextSerial_;
     std::array<TickBroker, VCP_COMPAT_SITE_COUNT> brokers_;
     std::array<Slot, VCP_COMPAT_SITE_COUNT * TickBroker::capacity> slots_{};
     bool started_ = false;

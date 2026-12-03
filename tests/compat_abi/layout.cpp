@@ -3,6 +3,7 @@
 #include <type_traits>
 
 static_assert(std::is_standard_layout_v<VcpAbiTableV1>);
+static_assert(std::is_trivially_copyable_v<VcpAbiTableV1_1>);
 static_assert(std::is_trivially_copyable_v<VcpAbiProviderV1>);
 static_assert(std::is_trivially_copyable_v<VcpAbiSubscriptionV1>);
 static_assert(std::is_standard_layout_v<VcpAbiEventV1>);
