@@ -9,3 +9,9 @@
 Cabecera C Win32 i386 con cdecl, packing local restaurado, tipos de anchura fija, campos/unidades explícitos y controles de tamaños/offsets en C y C++. Tabla v1.0 de 28 bytes, descripción de proveedor y evento de 24, token de 16 y petición de 32. El token cruza por puntero; el proveedor se describe sólo por valor. No hay trace/snapshot públicos. El compilador C se habilita sólo para pruebas Win32 x86. Se mantiene el fixture v3 anterior.
 
 MSVC x86 Release, pruebas dirigidas `vcp_abi_layout_c` y `vcp_abi_layout_cpp`: **2/2**, salida 0. C verificó también que el include restaura el packing del llamador. Siguiente: gateway residente y retiro seguro.
+
+## Checkpoint 2 · Gateway residente y ciclo de vida
+
+El gateway de referencia vive en el host y entrega una tabla copiada, sin puntero al proveedor. Descubrimiento de cero/un proveedor o ambigüedad; requeridos no disponibles fallan, opcionales desconocidos se ignoran. Las llamadas validan prefijos/espacio de salida, generación y sitio; salidas quedan intactas ante errores. La reserva del coordinador se conserva. La baja sólo se habilita en hilo propietario fuera de callbacks; la retirada del proveedor exige que no haya suscripciones. La búsqueda de tokens antiguos consulta la generación antes de resolver un puntero interno. No hay asignación, E/S ni ordenación por fotograma.
+
+Release Win32 2/2 dirigido (`vcp_abi_gateway_tests` y regresión del coordinador), salida 0. Se verificaron versión/tamaño/capacidades, colas ampliadas sin sobrescritura, ambigüedad, duplicado, reentrada, hilo equivocado y conflicto persistente. El test retiró el proveedor antes de liberar la memoria de su objeto y luego recibió STA​LE desde la tabla residente sin acceder a esa memoria; también probó reemplazo por generación superior. Falta conectar DLL C y C++ separadas y probar alta parcial/reintento dinámicos.

@@ -1,0 +1,61 @@
+#pragma once
+
+#include "vcp/compat_abi.h"
+#include "../compat/coordinator.hpp"
+
+namespace vcp::compat::abi {
+
+// Host-resident reference adapter. Its lifetime is the whole test process.
+// Only the host holds Coordinator references, with retire before destruction.
+class Gateway final {
+public:
+    Gateway() = default;
+    Gateway(const Gateway&) = delete;
+    Gateway& operator=(const Gateway&) = delete;
+
+    VcpAbiResult mount(Coordinator& provider) noexcept;
+    VcpAbiResult retire(std::uint64_t generation) noexcept;
+    VcpAbiResult publish(std::uint64_t generation, std::uint32_t site, Tick tick) noexcept;
+
+    VcpAbiResult discover(std::uint32_t required, std::uint32_t optional,
+                          VcpAbiProviderV1* out, std::uint32_t size) noexcept;
+    VcpAbiResult subscribe(const VcpAbiSubscribeV1* request, VcpAbiSubscriptionV1* out,
+                           std::uint32_t size) noexcept;
+    VcpAbiResult unsubscribe(const VcpAbiSubscriptionV1* token) noexcept;
+
+private:
+    struct Provider {
+        Coordinator* implementation{};
+        std::uint64_t generation{};
+        std::uint32_t capabilities{};
+        bool conflict{};
+    };
+    struct Subscription {
+        VcpAbiCallbackV1 callback{};
+        void* userdata{};
+        VcpCompatToken internal{};
+        std::uint32_t owner{};
+        std::uint32_t site{};
+    };
+
+    VcpAbiResult guard() const noexcept;
+    Provider* lookup(std::uint64_t generation) noexcept;
+    bool current(Provider& provider) noexcept;
+    static void VCP_COMPAT_CALL deliver(void* context, std::uint32_t site,
+                                        std::uint64_t epoch, std::uint64_t sequence) noexcept;
+
+    const std::thread::id hostThread_ = std::this_thread::get_id();
+    std::array<Provider, 4> providers_{};
+    std::array<Subscription, VCP_ABI_SITE_COUNT * TickBroker::capacity> subscriptions_{};
+    std::uint64_t lastGeneration_{};
+    std::size_t providerCount_{};
+    bool dispatching_{};
+};
+
+// The reference host initializes this on its owner thread before exposing Query.
+Gateway& gateway() noexcept;
+
+} // namespace vcp::compat::abi
+
+extern "C" VcpAbiResult VCP_ABI_CALL VanillaPlus_QueryAbi(
+    uint32_t major, uint32_t min_minor, VcpAbiTableV1* out, uint32_t out_size) noexcept;

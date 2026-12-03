@@ -38,6 +38,10 @@ Discovery discover(const VcpCompatApi* first,
 
 class Coordinator {
 public:
+    struct Identity {
+        std::uint64_t generation{};
+        std::uint32_t sites{};
+    };
     Coordinator(SiteLedger& ledger, std::uint64_t generation,
                 std::uint64_t initialEpoch,
                 std::uint32_t sites = VCP_COMPAT_ALL_SITES) noexcept;
@@ -50,6 +54,7 @@ public:
     Result unsubscribe(VcpCompatToken token) noexcept;
     Result publish(std::uint32_t site, Tick tick) noexcept;
     Result close() noexcept;
+    Identity identity() const noexcept;
     VcpCompatApi api(void* host, VcpCompatSubscribe subscribeEntry,
                      VcpCompatUnsubscribe unsubscribeEntry, VcpCompatTrace trace) const noexcept;
 

@@ -126,9 +126,14 @@ Result Coordinator::close() noexcept {
 VcpCompatApi Coordinator::api(void* host, VcpCompatSubscribe subscribeEntry,
                               VcpCompatUnsubscribe unsubscribeEntry,
                               VcpCompatTrace trace) const noexcept {
-    if (!ledger_.matches(generation_) || !active_ || conflict_) return {};
+    if (!identity().generation) return {};
     return {VCP_COMPAT_VERSION, static_cast<std::uint32_t>(sizeof(VcpCompatApi)),
             sites_, generation_, host, subscribeEntry, unsubscribeEntry, trace};
+}
+
+Coordinator::Identity Coordinator::identity() const noexcept {
+    if (!ledger_.matches(generation_) || !active_ || conflict_) return {};
+    return {generation_, sites_};
 }
 
 } // namespace vcp::compat
