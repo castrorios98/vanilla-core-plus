@@ -16,3 +16,7 @@ Se encontró Visual Studio Build Tools con MSVC y los archivos de runtime ASan i
 - Coste: mediana de tres lotes de 4096 publicaciones con cero y 16 callbacks triviales por ventana. No se usa como puerta de FPS.
 
 Turno local reservado.
+
+## Validación cruzada en curso
+
+Configuración local Win32 aceptada por MSVC 19.44.35230.0 y Windows SDK 10.0.26100.0; la compilación serial de Release está en curso. Se publicó y verificó [el workflow experimental](https://github.com/castrorios98/vanilla-core-plus/blob/f4c99525a5a753ea1801ebf0a8e2202b9c847e1a/.github/workflows/core-resilience.yml) para ASan, LSan y UBSan sobre la suite portable en Linux. Sólo se activa en esta rama y no consume turno de compilación en el equipo. El run y el resultado aún se deben verificar.
