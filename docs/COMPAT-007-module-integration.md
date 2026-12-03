@@ -15,3 +15,19 @@ Base exacta COMPAT-006 `058cf45b3b3baf4f1fd735e56798af684e1d86c6` y rama `codex/
 Los tres coinciden en procesamiento. GPS y Gas coinciden en overlay y reinicio. Repetir una operación vía Core y por el callback nativo duplicaría análisis, mantenimiento de rutas, consumo o reset. La migración exige escoger una sola ruta por responsabilidad fuera del despacho. El piloto reutilizará la ABI y el coordinador de Core. La ruta autónoma será una entrada explícita del host de prueba, con el mismo código portable, y nunca instala un fallback nativo. Se mantendrá el radar circular y no se inferirá rendimiento a 30 FPS.
 
 Los repositorios se consultaron por el conector. Git directo sin credenciales rechazó el acceso a GPS y Gas. Se usarán únicamente cabeceras remotas verificadas y materializadas localmente en una carpeta de trabajo excluida del commit. El piloto será opt-in, con verificación de integridad y sin SDK, ASI, activos privados ni descarga automática. Revisión estática, sin ejecución aún.
+
+## Checkpoint 2. Implementación y reserva
+
+El ejecutable de prueba enlaza el fixture de Core. Un solo adaptador de suscripción ABI 1.1 gestiona la identidad Core, máscaras, retirada cooperativa y exclusión de la entrega autónoma mientras esté conectado o retenga bajas pendientes. Cada módulo usa su ID del catálogo. Traffic y Gas solicitan tick/reinicio. GPS solicita además ambos dibujos, toma una muestra propia en tick y le aplica los recortes originales en dibujo. Tras reset no hay recorte hasta disponer de otra muestra. El trayecto de Gas usa un valor inicial local y calcula una predicción, sin modificar un tanque. Las entradas sintéticas se reservan para posiciones, combustible y pantalla. Las tres operaciones evaluadas son código de los módulos.
+
+El piloto es opt-in. Poner los cinco archivos de los SHAs del checkpoint 1 bajo un directorio local con las rutas de esta tabla. Pueden recuperarse mediante el conector autorizado o copiarse de checkouts propios. Pasar ese directorio como `-DVCP_MODULE_PILOT_ROOT=<directorio>` junto con `-A Win32 -DBUILD_TESTING=ON -DVCP_BUILD_ASI=OFF`. Construir el target `vcp_module_integration_host`, luego seleccionar su nombre en CTest. La configuración verifica SHA-256, normalizando CRLF a LF. La materialización local se verificó también por los cinco hashes de blob exactos de Git. Los archivos de origen quedan fuera de Core y no se descargan durante el build.
+
+| Archivo relativo al directorio de insumos | Blob de Git | SHA-256 LF |
+| --- | --- | --- |
+| `traffic/src/core/geometric_candidate.hpp` | `c251a97f7ea209c02fde34941e7780074cd7157a` | `db0fa09eb64f67ca10059a054135134d65a2e24ca9e18c1cc04c9f905f8f3720` |
+| `gps/GPS_Vanilla_Plus_U8/src/util/LineGeometry.h` | `70c0ec734683fd2b67a20ebb5bbf25e3d49799bc` | `bda587ab81c8aa79ef31e667ae35b310e81d11d1bcc21b422e5d7597a7d83c81` |
+| `gas/src/AdaptiveFuel.h` | `2bbfbccd89666681edb77d7f692bd1fd37145364` | `f16bc58828ca895fda21713e0b6be67720b83679409b14b93c9aa9d63d5c2c54` |
+| `gas/src/FuelCore.h` | `d6359363ca2817362e3123ce4c18440a8ab20f5a` | `5f902832793b6d8f805bf99f15c8170d742ecb191f9453abd85f7ce861ec225a` |
+| `gas/src/FuelEngine.h` | `f55483339c96a31a1eb97ce82c5fe276cf1f229d` | `09da8e937b68e94cdef67d781cd41df3c9a08a7866e3cb51a9cb87d5b2863186` |
+
+Se revisó el alcance del diff. Se reservó un job para validar Release y Debug, ejecutando sólo este piloto y controles de configuración. Todavía no se ha ejecutado CTest.

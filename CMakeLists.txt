@@ -193,6 +193,11 @@ if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     add_test(NAME vcp_traffic_passive_host COMMAND vcp_traffic_passive_host
         "$<TARGET_FILE:vcp_traffic_passive_client>")
     set_tests_properties(vcp_traffic_passive_host PROPERTIES TIMEOUT 60)
+
+    set(VCP_MODULE_PILOT_ROOT "" CACHE PATH "Local source inputs for the optional module pilot")
+    if(VCP_MODULE_PILOT_ROOT)
+        include(tests/compat_abi/module_pilot.cmake)
+    endif()
 endif()
 
 if(BUILD_TESTING)
