@@ -18,9 +18,11 @@ function Start-Fixture {
 }
 
 function Start-Capture([int]$FixturePid, [string]$Folder, [int]$Count) {
-    Start-Process -FilePath $windowsPowerShell -ArgumentList (
+    $child = Start-Process -FilePath $windowsPowerShell -ArgumentList (
         "-NoProfile -File ""$tool"" -TargetPid $FixturePid -ProcessName powershell -Samples $Count -OutputRoot ""$Folder"""
     ) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Folder 'stdout.log') -RedirectStandardError (Join-Path $Folder 'stderr.log')
+    $null = $child.Handle # Retain the native handle so ExitCode is available after exit.
+    $child
 }
 
 function Wait-Capture($Collector, [string]$Folder) {
