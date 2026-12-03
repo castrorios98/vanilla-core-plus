@@ -9,3 +9,7 @@ Plan: probar interfaces nativas de Windows, implementar captura con identidad po
 ## Comprobación de las interfaces
 
 Windows PowerShell 5.1 devolvió una muestra PDH real de memoria (`Get-Counter`, estado 0). `HKEY_PERFORMANCE_DATA` devolvió tablas de nombres en inglés y español para los mismos índices. Las rutas de Perflib del registro ordinario no estaban disponibles y `Get-Partition` devolvió acceso denegado de CIM. La herramienta usará las tablas dinámicas y las instancias anunciadas por PDH. Se asociará la letra del volumen con una instancia física única y se dejará la métrica vacía si la asociación no es demostrable. Se limitará la captura a una consulta PDH, rutas concretas, muestras acotadas y una verificación de identidad por intervalo.
+
+## Primera implementación y bloqueo de ejecución directa
+
+El [capturador](https://github.com/castrorios98/vanilla-core-plus/blob/36cd91feba46965cf05f62957d9242a7b03dae5a/tools/Collect-Streaming.ps1) implementa captura PDH local, identidad de proceso, volumen e instancia, marcas UTC, CSV y resumen. El parser de Windows PowerShell 5.1 no informó errores. La invocación del archivo .ps1 devolvió `PSSecurityException / UnauthorizedAccess` porque la sesión tiene deshabilitada la ejecución de scripts. No se cambió la política. Pendiente comprobar si hay un host PowerShell ya autorizado para ejecutarlo y, en su defecto, acotar la evidencia a las interfaces y a pruebas estáticas.
