@@ -24,3 +24,7 @@ Configuración local Win32 aceptada por MSVC 19.44.35230.0 y Windows SDK 10.0.26
 ## Primer CTest Release y corrección localizada
 
 La compilación terminó. CTest Release pasó 21/22. Falló únicamente el estrés portable al llenar el registro: el fixture reutilizó el mismo par identificador/propietario en direcciones diferentes. El host de resistencia y ambos controles de recursos pasaron. El control retenido marcó +8 handles y aproximadamente +8 MiB privados y recuperó su base después de liberar. El host conservó 71 handles y su memoria privada pasó de 1 212 416 a 1 269 760 bytes, con meseta en las cinco últimas muestras. La secuencia se detuvo antes de Debug. Se corregirán las identidades del fixture, preservando la semántica del registro y su control de duplicado.
+
+## Fixture de saturación corregido
+
+El registro considera globalmente único el ID, incluso si el rango es disjunto. Se generó un ID distinto por entrada en el fixture y se conservó un duplicado exacto y un solapamiento como controles negativos. No cambió `src/patch_registry.cpp`. [Fuentes corregidas](https://github.com/castrorios98/vanilla-core-plus/commit/a631bc7a6feaaa305780febdfa91274d6742ca87) `a631bc7a6feaaa305780febdfa91274d6742ca87`. Se mantiene el turno serial.
