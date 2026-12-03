@@ -27,3 +27,23 @@ La prueba de configuración confirmó 15 pruebas por defecto y 16 al habilitar e
 ## Checkpoint 4. Correlación ligada al proveedor
 
 El repaso de relevo detectó un riesgo estático: dos generaciones pueden emitir el mismo par época/secuencia. El sello esperado incluye ahora la generación negociada, además de época y secuencia. Un sello de proveedor anterior queda inválido aunque sus demás campos coincidan con una entrega vigente. El host incluye ese caso con Core activo y mantiene los controles de reinicios en ambos órdenes, reinicio sin correlación, rechazo de frame viejo y baja parcial. Todavía sin nueva ejecución.
+
+## Checkpoint 5. Validación Win32 y cierre
+
+Código probado con checkout limpio `ad26e635d3a0162ae4da96e2650bc048b0bfb55e`. MSVC 19.44.35230.0, CMake 3.31.6-msvc6, SDK 10.0.26100.0, `-A Win32 -DBUILD_TESTING=ON -DVCP_BUILD_ASI=OFF`. Tras la corrección C++17 se compilaron en serie los tres targets dirigidos y se ejecutó CTest con `--no-tests=error --verbose --output-on-failure`. **Release 3/3 (0,24 s) y Debug 3/3 (0,23 s)**. Código de salida 0. Pasaron `vcp_traffic_frame_adapter_host`, `vcp_traffic_passive_host` y `vcp_abi_fault_recovery_tests`.
+
+- **Procesamiento y recuperación.** Un sampler por frame válido en ambos órdenes de entrega y en los relevos dentro de un mismo frame. El host rechazó reapertura, sello de generación anterior, reinicio ambiguo para el reloj del host y tick de un mundo anterior. Con Core silencioso o durante una baja incompleta se omite el procesamiento. Tras confirmar la retirada se recuperó la entrega autónoma para el frame vigente, una sola vez. Se verificaron conflicto, falta de capacidad, proveedor ausente y operaciones desde un hilo incorrecto.
+- **Continuidad D3.** En ambas configuraciones, 1.200 muestras sintéticas por secuencia de control, cuatro ventanas del escritor portable real y resultado idéntico byte por byte entre modo autónomo y cambios de propietario. Dos reinicios en órdenes opuestos dejan intactos los contadores de ventana y secuencia. El fallo de cierre de la segunda ventana aparece en los contadores del registro siguiente, igual en las dos secuencias. El callback nativo y su salida completa permanecen intactos en Traffic AI. El host sólo reproduce entradas sintéticas y un subconjunto de campos de diagnóstico, no el pool ni el `sample()` nativo.
+- **Coste aislado.** QPC sobre 50.000 frames por modo y configuración, con un sampler contador. Incluye apertura/cierre de frame y comprobación de hilo. En modo Core incluye además el gateway, coordinador y aviso nativo suprimido. Se observó exactamente una llamada por frame y cero operaciones de lectura o escritura del proceso durante esas ventanas. El adaptador usa almacenamiento fijo y consulta/discovery sólo al conectar. La medida no incluye muestreo D3, su E/S legítima ni un frame de GTA.
+
+| Configuración | Autónomo | Con Core |
+| --- | ---: | ---: |
+| Release | 25,314 ns/frame | 50,54 ns/frame |
+| Debug | 72,142 ns/frame | 608,146 ns/frame |
+
+| Configuración | Binario de host | SHA-256 local |
+| --- | --- | --- |
+| Release | PE32/i386 | `805D19C1D9DBBC2FBF9438D8955614041E977319334FD576FFD05AEC07AA0901` |
+| Debug | PE32/i386 | `6F7A5BD0F5D3BACC2F2F244E50D15AEEED8B3FB1E81FCC3D4AFACDD72D8526CB` |
+
+Se comprobó que el build contiene cero ASI. Turno liberado. Se mantiene pendiente identificar y validar el productor nativo de la clave de frame común, el orden real de Plugin-SDK y las puertas pre-GTA. Sin activación D4, cambios de conducción, instalación, acceso a GTA ni merge.
