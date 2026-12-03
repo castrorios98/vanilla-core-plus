@@ -131,11 +131,14 @@ try {
     $lookup = @($setNames | Sort-Object -Unique | ForEach-Object { $names[$_] } | Sort-Object -Unique)
     $sets = @{}
     Get-Counter -ListSet $lookup -ErrorAction SilentlyContinue |
-        ForEach-Object { $sets[$_.CounterSetName] = @($_.PathsWithInstances) }
+        ForEach-Object { $sets[$_.CounterSetName] = $_ }
 
     function Find-Paths([string]$Set, [string]$Counter) {
         foreach ($setName in $names[$Set]) {
-            foreach ($path in $sets[$setName]) {
+            if (-not $sets.ContainsKey($setName)) { continue }
+            $info = $sets[$setName]
+            $paths = if ($Set -in 'Process', 'Process V2', 'Memory') { $info.Paths } else { $info.PathsWithInstances }
+            foreach ($path in $paths) {
                 if (-not $path) { continue }
                 $lastSlash = $path.LastIndexOf('\')
                 if ($names[$Counter] -contains $path.Substring($lastSlash + 1)) {
@@ -154,32 +157,44 @@ try {
         if ($disks.Count -eq 1) { $disk = $disks[0] }
     }
 
-    $processSet = 'Process V2'
-    $hits = @(Find-Paths $processSet 'ID Process' | Where-Object Instance -like "*:$($target.Id)")
-    if ($hits.Count -ne 1) {
-        $processSet = 'Process'
-        $pattern = '^' + [regex]::Escape($target.ProcessName) + '(?:#\d+)?$'
-        $candidates = @(Find-Paths $processSet 'ID Process' | Where-Object Instance -match $pattern |
-            Select-Object -ExpandProperty Path -Unique)
-        $hits = @()
-        if ($candidates.Count -gt 0 -and $candidates.Count -le 32) {
-            $hits = @(Get-Counter -Counter $candidates -ErrorAction SilentlyContinue | ForEach-Object CounterSamples |
-                Where-Object { (Get-Value $_) -eq $target.Id } |
-                ForEach-Object { [pscustomobject]@{ Instance=$_.InstanceName } })
+    $processSet = $null
+    $processInstance = $null
+    $processPrefix = $null
+    foreach ($candidateSet in 'Process V2', 'Process') {
+        $pidPaths = @(Find-Paths $candidateSet 'ID Process' |
+            ForEach-Object { $_.Path.Replace('(*)', "($($target.ProcessName)*)") })
+        if (-not $pidPaths.Count) { continue }
+        $hits = @(Get-Counter -Counter $pidPaths -ErrorAction SilentlyContinue | ForEach-Object CounterSamples |
+            Where-Object { (Get-Value $_) -eq $target.Id })
+        if ($hits.Count -eq 1) {
+            $processSet = $candidateSet
+            $pidPath = $hits[0].Path -replace '^\\\\[^\\]+', ''
+            $processPrefix = $pidPath.Substring(0, $pidPath.LastIndexOf('\'))
+            $processInstance = $processPrefix.Substring($processPrefix.IndexOf('(') + 1).TrimEnd(')')
+            break
         }
     }
-    $processInstance = if ($hits.Count -eq 1) { $hits[0].Instance }
 
     $selected = @{}
     foreach ($key in $metrics.Keys) {
         $set, $counter = $metrics[$key] -split '\|'
-        if ($set -eq 'Process V2') { $set = $processSet }
+        if ($set -eq 'Process V2') {
+            if (-not $processPrefix) { continue }
+            $set = $processSet
+        }
         $paths = @(Find-Paths $set $counter)
         switch ($set) {
             'PhysicalDisk' { $paths = @($paths | Where-Object Instance -eq $disk) }
             'Processor' { $paths = @($paths | Where-Object Instance -eq '_Total') }
             'GPU Adapter Memory' { $paths = @($paths | Where-Object { $_.Instance -and $_.Instance -ne '_Total' }) }
-            { $_ -in 'Process', 'Process V2' } { $paths = @($paths | Where-Object Instance -eq $processInstance) }
+            { $_ -in 'Process', 'Process V2' } {
+                $paths = @(foreach ($path in $paths) {
+                    $lastSlash = $path.Path.LastIndexOf('\')
+                    if ($path.Path.Substring(0, $lastSlash) -ieq ($processPrefix -replace '\(.*\)$', '(*)')) {
+                        [pscustomobject]@{ Path=$processPrefix + $path.Path.Substring($lastSlash) }
+                    }
+                })
+            }
         }
         $unique = @($paths | Select-Object -ExpandProperty Path -Unique)
         if ($unique.Count -eq 1 -or ($set -eq 'GPU Adapter Memory' -and $unique.Count -gt 1 -and $unique.Count -le 8)) {
