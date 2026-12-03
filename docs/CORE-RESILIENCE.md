@@ -20,3 +20,7 @@ Turno local reservado.
 ## Validación cruzada en curso
 
 Configuración local Win32 aceptada por MSVC 19.44.35230.0 y Windows SDK 10.0.26100.0; la compilación serial de Release está en curso. Se publicó y verificó [el workflow experimental](https://github.com/castrorios98/vanilla-core-plus/blob/f4c99525a5a753ea1801ebf0a8e2202b9c847e1a/.github/workflows/core-resilience.yml) para ASan, LSan y UBSan sobre la suite portable en Linux. Sólo se activa en esta rama y no consume turno de compilación en el equipo. El run y el resultado aún se deben verificar.
+
+## Primer CTest Release y corrección localizada
+
+La compilación terminó. CTest Release pasó 21/22. Falló únicamente el estrés portable al llenar el registro: el fixture reutilizó el mismo par identificador/propietario en direcciones diferentes. El host de resistencia y ambos controles de recursos pasaron. El control retenido marcó +8 handles y aproximadamente +8 MiB privados y recuperó su base después de liberar. El host conservó 71 handles y su memoria privada pasó de 1 212 416 a 1 269 760 bytes, con meseta en las cinco últimas muestras. La secuencia se detuvo antes de Debug. Se corregirán las identidades del fixture, preservando la semántica del registro y su control de duplicado.
