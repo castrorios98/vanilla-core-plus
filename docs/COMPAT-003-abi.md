@@ -58,3 +58,25 @@ El único fallo del flujo fue una comprobación del índice de Git por un espaci
 - Los códigos de retorno son de 32 bits. `INVALID` indica parámetros o estado de entrada inválidos, `BUFFER_TOO_SMALL` un prefijo insuficiente, `VERSION` incompatibilidad ABI y `CAPACITY` falta de espacio. `CONFLICT` mantiene inerte la entrega si cambia la propiedad observada, con la baja cooperativa todavía disponible. `REJECTED` expresa rechazo interno de una operación que pasó la validación del gateway. Los códigos existentes conservan sus valores en revisiones menores.
 
 El límite de esta validación es el host aislado. El fixture de referencia reutiliza el coordinador experimental y sus sitios sintéticos. Quedan pendientes la asignación compartida de IDs entre repositorios, la revisión independiente y la adopción por módulos productivos mediante un gateway residente acordado. La compatibilidad con otro compilador y con el loader real aún requiere pruebas.
+
+## Checkpoint 5. Registro de CTest por prueba
+
+Extracto de los logs de la matriz del checkpoint 4 para el código `52ec14bb2c7b5f2492c4fce0fcf95bbc18ec6dbe`. Los nombres salen del manifiesto CTest y los resultados y tiempos de los logs de cada configuración.
+
+| Prueba | Release | Debug |
+| --- | --- | --- |
+| `vcp_core_tests` | Aprobada · 0.08 s | Aprobada · 0.05 s |
+| `vcp_tick_tests` | Aprobada · 0.06 s | Aprobada · 0.05 s |
+| `vcp_interop_host` | Aprobada · 0.79 s | Aprobada · 0.09 s |
+| `vcp_compat_tests` | Aprobada · 0.02 s | Aprobada · 0.05 s |
+| `vcp_compat_host` | Aprobada · 0.09 s | Aprobada · 0.09 s |
+| `vcp_consumer_host` | Aprobada · 0.23 s | Aprobada · 0.27 s |
+| `vcp_abi_layout_c` | Aprobada · 0.01 s | Aprobada · 0.06 s |
+| `vcp_abi_layout_cpp` | Aprobada · 0.01 s | Aprobada · 0.05 s |
+| `vcp_abi_gateway_tests` | Aprobada · 0.02 s | Aprobada · 0.06 s |
+| `vcp_abi_host` | Aprobada · 0.02 s | Aprobada · 0.10 s |
+| `vcp_boot_tests` | Aprobada · 0.34 s | Aprobada · 0.08 s |
+| `vcp_patch_model_tests` | Aprobada · 0.06 s | Aprobada · 0.05 s |
+| `vcp_parser_mutation_tests` | Aprobada · 0.33 s | Aprobada · 0.07 s |
+
+En ambos logs el gateway confirmó negociación, límites, referencias caducadas y reintento. La prueba binaria confirmó intercambio cdecl, compensación, reinicio y descarga cooperativa para C → C++ y C++ → C. Los tiempos corresponden a esta ejecución local y se incluyen como evidencia de la matriz.
