@@ -46,3 +46,7 @@ En [Actions 47042805843](https://github.com/castrorios98/vanilla-core-plus/actio
 ## Primer sondeo MSVC ASan
 
 El runtime i386 instalado se localizó. CMake usó Debug para comprobar el compilador e intentó enlazar `VCASAND.lib`, que no está disponible (LNK1104). No llegó a compilar ni ejecutar pruebas instrumentadas. Se reintentará en un directorio nuevo con la comprobación y las configuraciones limitadas a Release, pues están presentes `vcasan.lib` y el runtime i386 correspondiente. No se cambiará ni instalará la toolchain.
+
+## Reintento de ASan y bandera de compilación
+
+CMake configuró y enlazó su prueba Win32 Release con ASan. La compilación de la suite se detuvo en C4530/C2220 al sustituir `CMAKE_CXX_FLAGS`: faltaba `/EHsc` para el código de biblioteca estándar. No se ejecutó ese binario. Se restaurará el modelo habitual de excepciones en el comando de compilación instrumentado, manteniendo `/WX` y sin tocar las fuentes.
