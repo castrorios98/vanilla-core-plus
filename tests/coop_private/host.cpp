@@ -255,8 +255,10 @@ void test_fallback(VcpCoopQueryFn query) {
     CHECK(traffic.world_usable() == VCP_ABI_OK);
     CHECK(traffic.post_process(8) == VCP_ABI_OK && calls.count == 3 && calls.last == 8);
     CHECK(traffic.finish_retirement() == VCP_ABI_BUSY);
-    CHECK(traffic.start_retirement() == VCP_ABI_OK);
+    CHECK(traffic.observe(200, 300, 400) == VCP_ABI_OK);
+    CHECK(traffic.observe(200, 301, 400) == VCP_ABI_REJECTED);
     CHECK(traffic.post_process(9) == VCP_ABI_STALE && calls.count == 3);
+    CHECK(traffic.start_retirement() == VCP_ABI_OK);
     CHECK(traffic.finish_retirement() == VCP_ABI_OK);
     CHECK(traffic.post_process(8) == VCP_ABI_DUPLICATE && calls.count == 3);
     CHECK(traffic.post_process(9) == VCP_ABI_OK && calls.count == 4 && calls.last == 9);
