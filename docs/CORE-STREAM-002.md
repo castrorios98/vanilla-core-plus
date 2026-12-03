@@ -13,3 +13,7 @@ Windows PowerShell 5.1 devolvió una muestra PDH real de memoria (`Get-Counter`,
 ## Primera implementación y bloqueo de ejecución directa
 
 El [capturador](https://github.com/castrorios98/vanilla-core-plus/blob/36cd91feba46965cf05f62957d9242a7b03dae5a/tools/Collect-Streaming.ps1) implementa captura PDH local, identidad de proceso, volumen e instancia, marcas UTC, CSV y resumen. El parser de Windows PowerShell 5.1 no informó errores. La invocación del archivo .ps1 devolvió `PSSecurityException / UnauthorizedAccess` porque la sesión tiene deshabilitada la ejecución de scripts. No se cambió la política. Pendiente comprobar si hay un host PowerShell ya autorizado para ejecutarlo y, en su defecto, acotar la evidencia a las interfaces y a pruebas estáticas.
+
+## Ruta de validación
+
+La política efectiva local es `Restricted`; no se encontró otra instalación de PowerShell utilizable. Se prepara una prueba específica Windows en GitHub Actions desde la rama experimental, con un proceso PowerShell que espera y un reemplazo controlado. Se comprobarán CSV, localización, PID, disco, marcas, rechazo, salida anticipada y conservación de muestras. El runner no modifica la política del equipo del propietario.
