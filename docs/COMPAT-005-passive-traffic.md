@@ -1,0 +1,5 @@
+# COMPAT-005 · Contrato y adaptador pasivo de Traffic AI
+
+## Checkpoint 0. Revisión y reserva
+
+Base Core `b861ddf404294c85d351f1924813452fadfb9d33`, rama `codex/compat-005-passive-traffic`. Se leyeron el protocolo pre-GTA, las instrucciones y el flujo del Hub, el informe COMPAT-004 y la corrección COMPAT-005. COMPAT-004 informó 5/5 dirigidas en Win32 Release, evidencia de GitHub Copilot CLI. Este checkpoint no incluye ejecuciones propias. El catálogo vigente de PROJECTS tiene seis entradas principales y menciona Car Owner aparte. El catálogo de COMPAT-004 omite Police AI. Se verificarán los nueve repositorios y sus identificadores antes de fijarlos. Se preservará el prefijo ABI 1.0 y se resolverán identidad, callbacks y agotamiento de contadores en una revisión menor. Traffic AI tiene ramas concurrentes para lectores offline y validación diagnóstica. El adaptador se desarrollará en el host experimental de Core y quedará fuera de los targets productivos. Sin D4, hooks, ASI de producción, GTA ni merge.
