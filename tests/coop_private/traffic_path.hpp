@@ -53,6 +53,14 @@ public:
         return code;
     }
 
+    VcpAbiResult observe(uint64_t profile, uint64_t revision, uint64_t chain) noexcept {
+        if (auto code = guard(); code != VCP_ABI_OK) return code;
+        if (state_ != State::Linked) return VCP_ABI_ABSENT;
+        const auto code = api_.observe(lease_, profile, revision, chain);
+        if (code == VCP_ABI_REJECTED) state_ = State::Draining;
+        return code;
+    }
+
     VcpAbiResult world_usable() noexcept {
         if (auto code = guard(); code != VCP_ABI_OK) return code;
         return state_ == State::Linked ? api_.world_usable(lease_) : VCP_ABI_ABSENT;
