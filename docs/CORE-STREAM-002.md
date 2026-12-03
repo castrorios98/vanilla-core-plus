@@ -17,3 +17,7 @@ El [capturador](https://github.com/castrorios98/vanilla-core-plus/blob/36cd91feb
 ## Ruta de validación
 
 La política efectiva local es `Restricted`; no se encontró otra instalación de PowerShell utilizable. Se prepara una prueba específica Windows en GitHub Actions desde la rama experimental, con un proceso PowerShell que espera y un reemplazo controlado. Se comprobarán CSV, localización, PID, disco, marcas, rechazo, salida anticipada y conservación de muestras. El runner no modifica la política del equipo del propietario.
+
+## Primer resultado de GitHub Actions
+
+[Windows smoke 47040954464](https://github.com/castrorios98/vanilla-core-plus/actions/runs/47040954464) falló. El capturador reportó disco físico `0 C:`
