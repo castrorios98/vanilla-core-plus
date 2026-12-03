@@ -175,6 +175,18 @@ if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     add_test(NAME vcp_abi_host COMMAND vcp_abi_host
         "$<TARGET_FILE:vcp_abi_client_c>" "$<TARGET_FILE:vcp_abi_client_cpp>")
     set_tests_properties(vcp_abi_host PROPERTIES TIMEOUT 60)
+
+    add_library(vcp_traffic_passive_client SHARED
+        tests/compat_abi/traffic_passive.cpp tests/compat_abi/traffic_passive.def)
+    target_include_directories(vcp_traffic_passive_client PRIVATE include)
+    vcp_enable_warnings(vcp_traffic_passive_client)
+    add_executable(vcp_traffic_passive_host tests/compat_abi/traffic_passive_host.cpp)
+    target_link_libraries(vcp_traffic_passive_host PRIVATE vcp_abi_fixture)
+    vcp_enable_warnings(vcp_traffic_passive_host)
+    add_dependencies(vcp_traffic_passive_host vcp_traffic_passive_client)
+    add_test(NAME vcp_traffic_passive_host COMMAND vcp_traffic_passive_host
+        "$<TARGET_FILE:vcp_traffic_passive_client>")
+    set_tests_properties(vcp_traffic_passive_host PROPERTIES TIMEOUT 60)
 endif()
 
 if(BUILD_TESTING)
