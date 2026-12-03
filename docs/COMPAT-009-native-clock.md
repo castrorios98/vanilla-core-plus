@@ -23,3 +23,18 @@ Orden sustentado por código fuente, sin afirmar observación del ejecutable obj
 El host nuevo reutiliza el gateway y el adaptador COMPAT-008. Un único punto abre la ranura, ofrece la ruta autónoma y, si Core tiene la propiedad, entrega el tick de forma síncrona y cierra antes de retornar. En el primer callback de una nueva época se entrega su reinicio antes del tick. El adaptador recibe el mismo `{mundo, número}` en ambos modos y conserva el sello separado del proveedor. El host modela pausa, saltos, rollover, carga con contador igual o mayor, recuperación de carga fallida con contador menor y retirada de Core. La ruta nativa futura conserva el aviso de reinit como invalidación y reutiliza el callback de Traffic para el procesamiento. No hay una segunda instalación de procesamiento. Integrar el observador del aviso exige comprobar los sitios y su propietario en el candidato exacto, antes de ejecutar código nativo.
 
 Revisión estática del diff, sin ejecuciones aún. Turno reservado para construir sólo `vcp_native_clock_host` y ejecutar el nuevo caso en Win32 Release y Debug. No se enlazan SDK o juego.
+
+## Checkpoint 3. Validación aislada y límites de adopción
+
+Código probado con checkout limpio `f9fb7c9fbd71547b8226bff41fc12226ffe0d496`. MSVC 19.44.35230.0, CMake 3.31.6-msvc6, SDK 10.0.26100.0 y generador Visual Studio 2022 Win32 con `BUILD_TESTING=ON` y `VCP_BUILD_ASI=OFF`. Un job. Se construyó sólo `vcp_native_clock_host` y se ejecutó CTest con `-R "^vcp_native_clock_host$" --no-tests=error --verbose --output-on-failure`. **Release 1/1 (0,07 s) y Debug 1/1 (0,06 s)**, código 0 para ambas. El manifiesto conserva los 15 casos predeterminados anteriores más el nuevo. No se repitió la suite anterior.
+
+Se comprobaron duplicados, salto del contador sin relleno, pausa con entrega postproceso, rollover de 32 bits por cero, retroceso y delta de media vuelta, arranque sin frontera, pérdida de disponibilidad, reinicio con espera de mundo utilizable y carga que reutiliza, sube o reinicia el contador. Los avisos repetidos antes del primer postproceso se agruparon en una sola época. El host transfirió el procesamiento entre Core y el camino independiente sin consumir de nuevo el mismo frame. Ambos modos llamaron al sampler contador exactamente una vez por frame aceptado. El reinicio Core fue síncrono antes del tick de la nueva época. Estas son secuencias reproducibles del host con el gateway real de referencia, no trazas de GTA.
+
+| Configuración | Host verificado | SHA-256 local |
+| --- | --- | --- |
+| Release | PE32/i386 | `5AA1D1482912360702DF12A39B3736AC1F2D833CB155AB9DC5DA62E39887680C` |
+| Debug | PE32/i386 | `CAAF96E0BF57C6DC1C01728A6D5F983BA3FFA1CB1E1E4582A9E46CF64EB40E53` |
+
+Cero ASI en el árbol de build. Turno liberado.
+
+**Condiciones para trasladar la solución.** El propietario del callback postproceso debe ser único y publicar Core desde la misma invocación, sin depender del orden de carga de los ASI. La notificación de `restartGameEvent` sólo abre la transición de invalidación. El siguiente mundo se acepta en el primer `gameProcessEvent` posterior con identidad de build y pool válidos, y con coordinación del reinicio antes del tick. Se exige que el propietario del sitio entregue ese aviso antes de reanudar. Un salto hacia delante o el mismo valor de contador por sí solos no revelan una carga. La fuente autoriza una propuesta para 1.0 US Compact; faltan comprobación de build/bytes y traza nativa con terceros en la puerta pre-GTA. La adopción queda pendiente de esas verificaciones. Fuera de este piloto se conserva el callback D3 actual. Sin D4, conducción, ASI, acceso a GTA ni merge.
