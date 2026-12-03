@@ -50,8 +50,12 @@ typedef uint32_t (VCP_COMPAT_CALL *VcpCompatAttach)(
     const VcpCompatApi*, uint32_t owner, uint32_t site);
 typedef uint32_t (VCP_COMPAT_CALL *VcpCompatDetach)(uint32_t site);
 
-static inline int vcpCompatApiUsable(const VcpCompatApi* api) {
+static inline int vcpCompatApiUsableFor(const VcpCompatApi* api, uint32_t required) {
     return api && api->version == VCP_COMPAT_VERSION && api->size >= sizeof(VcpCompatApi) &&
-           (api->sites & VCP_COMPAT_ALL_SITES) == VCP_COMPAT_ALL_SITES &&
+           (api->sites & required) == required &&
            api->generation && api->host && api->subscribe && api->unsubscribe && api->trace;
+}
+
+static inline int vcpCompatApiUsable(const VcpCompatApi* api) {
+    return vcpCompatApiUsableFor(api, VCP_COMPAT_ALL_SITES);
 }

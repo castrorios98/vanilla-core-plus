@@ -127,5 +127,14 @@ int main() {
     Coordinator stale(ledger, 1, 1);
     CHECK(stale.start() == Result::Conflict);
     CHECK(provider.start() == Result::Invalid);
+    constexpr std::uint32_t subset = (1u << VCP_COMPAT_TICK) | (1u << VCP_COMPAT_RESTART);
+    Coordinator invalid(ledger, 3, 1, 0), limited(ledger, 3, 1, subset);
+    CHECK(invalid.start() == Result::Invalid);
+    CHECK(limited.start() == Result::Ok);
+    VcpCompatToken token{};
+    CHECK(limited.subscribe(VCP_COMPAT_RADAR_MAP, 10, record, &low, token) == Result::Invalid);
+    CHECK(limited.publish(VCP_COMPAT_RADAR_MAP, {1, 1}) == Result::Invalid);
+    CHECK(limited.subscribe(VCP_COMPAT_TICK, 10, record, &low, token) == Result::Ok);
+    CHECK(limited.unsubscribe(token) == Result::Ok && limited.close() == Result::Ok);
     std::cout << "Ordering, ownership, foreign bytes, epoch and safe detach passed\n";
 }

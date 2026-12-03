@@ -22,16 +22,18 @@ void SiteLedger::release(std::uint64_t generation) noexcept {
     if (onHostThread() && owner_ == generation) owner_ = 0;
 }
 
-Discovery discover(const VcpCompatApi* first, const VcpCompatApi* second) noexcept {
+Discovery discover(const VcpCompatApi* first, const VcpCompatApi* second,
+                   std::uint32_t required) noexcept {
     if (first && second) return Discovery::Ambiguous;
     const auto* candidate = first ? first : second;
     if (!candidate) return Discovery::Absent;
-    return vcpCompatApiUsable(candidate) ? Discovery::Available : Discovery::Incompatible;
+    return vcpCompatApiUsableFor(candidate, required) ? Discovery::Available
+                                                    : Discovery::Incompatible;
 }
 
 Coordinator::Coordinator(SiteLedger& ledger, std::uint64_t generation,
-                         std::uint64_t initialEpoch) noexcept
-    : ledger_(ledger), generation_(generation), epoch_(initialEpoch),
+                         std::uint64_t initialEpoch, std::uint32_t sites) noexcept
+    : ledger_(ledger), generation_(generation), sites_(sites), epoch_(initialEpoch),
       brokers_{TickBroker{generation, TickOrder::Owner},
                TickBroker{generation, TickOrder::Owner},
                TickBroker{generation, TickOrder::Owner},
@@ -39,7 +41,8 @@ Coordinator::Coordinator(SiteLedger& ledger, std::uint64_t generation,
 
 Result Coordinator::start() noexcept {
     if (!ledger_.onHostThread()) return Result::WrongThread;
-    if (started_ || !generation_ || !epoch_) return Result::Invalid;
+    if (started_ || !generation_ || !epoch_ || !sites_ ||
+        (sites_ & ~static_cast<std::uint32_t>(VCP_COMPAT_ALL_SITES))) return Result::Invalid;
     if (!ledger_.claim(generation_)) return Result::Conflict;
     started_ = active_ = true;
     return Result::Ok;
@@ -57,7 +60,8 @@ Result Coordinator::subscribe(std::uint32_t site, std::uint32_t owner,
                               VcpCompatCallback callback, void* client,
                               VcpCompatToken& token) noexcept {
     if (auto status = ready(); status != Result::Ok) return status;
-    if (site >= brokers_.size() || !owner || !callback) return Result::Invalid;
+    if (site >= brokers_.size() || !(sites_ & (1u << site)) ||
+        !owner || !callback) return Result::Invalid;
     auto slot = std::find_if(slots_.begin(), slots_.end(),
                             [](const Slot& entry) { return !entry.serial; });
     if (slot == slots_.end() || nextSerial_ == std::numeric_limits<std::uint64_t>::max()) {
@@ -94,7 +98,7 @@ void Coordinator::notify(void* context, Tick tick) noexcept {
 
 Result Coordinator::publish(std::uint32_t site, Tick tick) noexcept {
     if (auto status = ready(); status != Result::Ok) return status;
-    if (site >= brokers_.size() ||
+    if (site >= brokers_.size() || !(sites_ & (1u << site)) ||
         (site == VCP_COMPAT_RESTART ? tick.epoch <= epoch_ : tick.epoch != epoch_)) {
         return Result::Invalid;
     }
@@ -124,7 +128,7 @@ VcpCompatApi Coordinator::api(void* host, VcpCompatSubscribe subscribeEntry,
                               VcpCompatTrace trace) const noexcept {
     if (!ledger_.matches(generation_) || !active_ || conflict_) return {};
     return {VCP_COMPAT_VERSION, static_cast<std::uint32_t>(sizeof(VcpCompatApi)),
-            VCP_COMPAT_ALL_SITES, generation_, host, subscribeEntry, unsubscribeEntry, trace};
+            sites_, generation_, host, subscribeEntry, unsubscribeEntry, trace};
 }
 
 } // namespace vcp::compat

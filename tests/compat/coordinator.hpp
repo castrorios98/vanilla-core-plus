@@ -33,12 +33,14 @@ private:
 };
 
 Discovery discover(const VcpCompatApi* first,
-                   const VcpCompatApi* second = nullptr) noexcept;
+                   const VcpCompatApi* second = nullptr,
+                   std::uint32_t required = VCP_COMPAT_ALL_SITES) noexcept;
 
 class Coordinator {
 public:
     Coordinator(SiteLedger& ledger, std::uint64_t generation,
-                std::uint64_t initialEpoch) noexcept;
+                std::uint64_t initialEpoch,
+                std::uint32_t sites = VCP_COMPAT_ALL_SITES) noexcept;
     Coordinator(const Coordinator&) = delete;
     Coordinator& operator=(const Coordinator&) = delete;
 
@@ -64,6 +66,7 @@ private:
 
     SiteLedger& ledger_;
     const std::uint64_t generation_;
+    const std::uint32_t sites_;
     std::uint64_t epoch_;
     std::uint64_t nextSerial_ = 1;
     std::array<TickBroker, VCP_COMPAT_SITE_COUNT> brokers_;

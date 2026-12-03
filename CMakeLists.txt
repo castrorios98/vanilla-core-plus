@@ -118,6 +118,15 @@ if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     add_test(NAME vcp_compat_host COMMAND vcp_compat_host
         "$<TARGET_FILE:vcp_compat_client_a>" "$<TARGET_FILE:vcp_compat_client_b>")
     set_tests_properties(vcp_compat_host PROPERTIES TIMEOUT 60)
+
+    set(compat_profile_id 0)
+    foreach(profile IN ITEMS traffic gas gps police owner)
+        math(EXPR compat_profile_id "${compat_profile_id} + 1")
+        set(consumer vcp_consumer_${profile})
+        add_library(${consumer} SHARED tests/compat/consumer.cpp tests/compat/consumer.def)
+        target_compile_definitions(${consumer} PRIVATE VCP_PROFILE_ID=${compat_profile_id})
+        vcp_enable_warnings(${consumer})
+    endforeach()
 endif()
 
 if(BUILD_TESTING)
