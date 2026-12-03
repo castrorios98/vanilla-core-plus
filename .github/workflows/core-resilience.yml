@@ -1,0 +1,34 @@
+name: Core resilience portable sanitizers
+
+on:
+  push:
+    branches: [codex/core-resilience]
+    paths:
+      - .github/workflows/core-resilience.yml
+      - CMakeLists.txt
+      - include/**
+      - src/**
+      - tests/**
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DBUILD_TESTING=ON -DVCP_BUILD_ASI=OFF -DVCP_BUILD_RESILIENCE_TESTS=ON
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined -no-pie"
+      - name: Build portable suite
+        run: cmake --build build --parallel 2
+      - name: Run portable suite with ASan, LSan and UBSan
+        run: ctest --test-dir build --no-tests=error --parallel 1 --verbose
