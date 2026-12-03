@@ -43,3 +43,26 @@ Se inventariaron 36 PE i386 en el directorio raíz y en scripts, modloader y CLE
 | Cargador | PE del juego importa `vorbisFile.dll`. La copia instalada contiene `*.asi`, referencia `vorbisHooked` e importa enumeración, carga de DLL y protección de memoria. Mod Loader también importa carga dinámica. | Proxy compatible con un mecanismo de carga ASI. Identidad/versionado exactos y orden efectivo no demostrados. No se equipara al Ultimate ASI Loader validado en host anteriormente. |
 
 También se verificaron llamadas originales en disco para `initGameEvent` (`0x748CFB → 0x53E580`), `initPoolsEvent` (`0x5BF85B → 0x550F10`) y `shutdownPoolsEvent` (`0x53CA5C → 0x5519F0`). No se trata a los eventos de pool como sustitutos de la frontera del reinicio en WinMain. El callback existente de Traffic es el candidato a único punto postproceso. Cualquier entrega de reinicio exige conservar la cadena de terceros y un titular explícito.
+
+## Checkpoint 4. Puerta pre-GTA y cierre
+
+Se repitió la lectura SHA-256. El ejecutable instalado, su copia local y los 36 módulos PE conservaron sus hashes. El diff contra COMPAT-009 sólo añade este informe. No se ejecutó GTA, no se cargaron módulos, no se compiló ni se reservaron recursos de compilación. Sin cambios en los archivos del juego, instalaciones, D4 o merge.
+
+| Módulo relevante | SHA-256 verificado al cierre |
+| --- | --- |
+| `CLEO.asi` | `748EA0B36A1580652146C8B443066BDD81EF14556431805B2102F0F1F44CAA08` |
+| `modloader.asi` | `64924C98BDD76B480DB2A71A3CDA7297620E78307F2CF3B9FE433D80807FAA26` |
+| `SilentPatchSA.asi` | `908E1D12E36BA809A8CE584BE0BD29239349968259A5DE593F9B0CC71DBB352B` |
+| `vorbisFile.dll` | `C33E1BAFAFD441B42EAA6D322393B9DD700F8A9C13FB2E7780DAF49707A46353` |
+| `SA.GPS.REDUX.asi` | `0CDFDBC6C08235C57593E01D386E3B32F42036E58937F1C151DBF52B098988F4` |
+| `VanillaGasStation.asi` | `8D70DC8261672068CF8D8F14091E901A590C30ACA7CC7B8D3D415AE9D77410C3` |
+| `VanillaTrafficAI.asi` | `524B4C88EF3676F9556086225EDED0DE98055307516DD017D786270AE774A4DB` |
+| `CLEO+.cleo` | `FF4D164F13F2C6BE32D28C93C713EE4C7EE44065FE70EC972CF0B483CF5F642D` |
+
+**Veredicto.** Verificación estática completada para el SHA indicado. Adopción nativa bloqueada. Los sitios y el reloj son coherentes con el candidato 1.0 US HoodLum en disco. SilentPatch y los mods que declaran los mismos sitios impiden tratar esos bytes como evidencia de propiedad exclusiva en memoria.
+
+1. **Integración y seguridad de sitios pendientes.** Fijar explícitamente variante, SHA, identidad del cargador y contrato por sitio en el candidato. Reutilizar el callback de Traffic para el postproceso con un único titular. Acordar una fuente de reinicio que preserve la cadena instalada, cubra carga/reinicio sin duplicar la época y suspenda el adaptador ante ausencia o ambigüedad. Conservar al segundo reinit dentro de la transición ya abierta. Validar exactitud de bytes, propietario, frontera del mundo y rechazo seguro en presencia de desvíos. Mantener D3 como diagnóstico existente y D4 inactivo.
+2. **Pruebas del candidato exacto pendientes.** COMPAT-009 conserva evidencia de reloj en host. Falta candidato nativo revisable y su matriz portable/Win32 x86 Release y Debug con loader identificado fuera del juego. Reproducir desvío previo, orden y titularidad en fixture con terceros representados, carga fallida, reinit adicional, pool ausente, reversión y retirada cooperativa. Identificar PE, dependencias, exportaciones y SHA-256 del artefacto exacto. La seguridad de parches se evalúa con host/buffers si algún candidato pretende escribir bytes.
+3. **Auditoría y autorización pendientes.** Revisar independientemente el SHA del futuro candidato junto con su configuración, riesgos de otras dependencias, recursos y retirada. Mantener la prueba GTA bloqueada hasta evaluación y autorización explícitas. Una primera prueba autorizada sería pasiva, en copia y con respaldo, con observación de orden efectivo, arranque, pausa, carga correcta/fallida y coexistencia. La inspección de disco no establece ese orden ni prueba rendimiento o compatibilidad con todos los mods.
+
+Evidencia limitada al conjunto de archivos inspeccionados y sus lecturas a fecha de la sesión. Sin resultado dinámico nuevo.
