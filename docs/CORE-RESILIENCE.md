@@ -54,3 +54,7 @@ CMake configuró y enlazó su prueba Win32 Release con ASan. La compilación de 
 ## ASan Win32 compilado; el cargador no encontró una dependencia
 
 Los tres objetivos y sus módulos instrumentados compilaron en Release. El enlazador advirtió LNK4302 sobre símbolos de diagnóstico (`/DEBUG`). CTest intentó lanzar los tres casos y devolvió `0xc0000135` antes de entrar en sus oráculos. `dumpbin /dependents` confirmó la importación de `clang_rt.asan_dynamic-i386.dll`; el archivo existe en la toolchain, pero incluir esa ruta en el PATH del comando no bastó para la ejecución en este entorno. Se probará la resolución colocando una copia verificada del runtime ya instalado junto a los ejecutables en el directorio aislado de esta compilación, sin instalar nada en Windows.
+
+## ASan Win32 ejecutado; señal sólo en el host instrumentado
+
+La DLL app-local permitió ejecutar. Con ASan por defecto, el estrés portable y el control equilibrado/retención pasaron (2/3 del conjunto). El host terminó sus comprobaciones funcionales sin diagnóstico ASan ni aumento de handles (99 constantes), pero el detector de memoria privada marcó crecimiento de 299 290 624 a 418 099 200 bytes (+118 808 576), y el test falló por ese oráculo. El dato no atribuye por sí mismo una fuga. La diferencia con Win32 ordinario permite contrastar la hipótesis de cuarentena del asignador de ASan con una repetición dirigida, conservando la corrida por defecto como evidencia.
