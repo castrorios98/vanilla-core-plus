@@ -1,4 +1,4 @@
-#include "compat_abi/gateway.hpp"
+#include "compat/coordinator.hpp"
 #include "process_resources.hpp"
 #include "vcp/frame_time_window.hpp"
 #include "vcp/log_buffer.hpp"
@@ -14,7 +14,6 @@ namespace {
 
 using namespace vcp;
 using namespace vcp::compat;
-using namespace vcp::compat::abi;
 constexpr auto clients = TickBroker::capacity;
 constexpr std::size_t epochsPerWindow = 40;
 constexpr std::uint64_t framesPerBatch = 4096;
@@ -27,14 +26,16 @@ struct Delivery {
     std::uint64_t epoch{};
     std::uint64_t calls{};
     std::uint64_t lastSequence{};
+    std::uint32_t site{VCP_COMPAT_TICK};
     bool valid{true};
 };
 
-void VCP_ABI_CALL record(void* context, const VcpAbiEventV1* event) noexcept {
+void VCP_COMPAT_CALL record(void* context, std::uint32_t site, std::uint64_t epoch,
+                            std::uint64_t sequence) noexcept {
     auto& seen = *static_cast<Delivery*>(context);
-    if (event->epoch != seen.epoch || event->sequence <= seen.lastSequence) seen.valid = false;
+    if (site != seen.site || epoch != seen.epoch || sequence <= seen.lastSequence) seen.valid = false;
     ++seen.calls;
-    seen.lastSequence = event->sequence;
+    seen.lastSequence = sequence;
 }
 
 bool exerciseBuffers() {
@@ -79,55 +80,54 @@ bool exerciseBuffers() {
     return true;
 }
 
-bool exerciseEpoch(Gateway& host, const VcpAbiTableV1& api, std::uint64_t generation,
-                   std::uint64_t epoch, VcpAbiSubscriptionV1& stale) {
+bool exerciseEpoch(Coordinator& provider, std::uint64_t generation,
+                   std::uint64_t epoch, VcpCompatToken& stale) {
     std::array<Delivery, clients> deliveries{};
-    std::array<VcpAbiSubscriptionV1, clients> tokens{};
-    auto request = VcpAbiSubscribeV1{sizeof(VcpAbiSubscribeV1), 0, generation, VCP_ABI_TICK, 1, record, nullptr};
+    std::array<VcpCompatToken, clients> tokens{};
     for (std::size_t i = 0; i < clients; ++i) {
         deliveries[i].epoch = epoch;
-        request.consumer = static_cast<std::uint32_t>(i + 1);
-        request.userdata = &deliveries[i];
-        CHECK(api.subscribe(&request, &tokens[i], sizeof(tokens[i])) == VCP_ABI_OK);
+        CHECK(provider.subscribe(VCP_COMPAT_TICK, static_cast<std::uint32_t>(i + 1),
+                                 record, &deliveries[i], tokens[i]) == Result::Ok);
     }
-    VcpAbiSubscriptionV1 unchanged{111, 222};
-    CHECK(api.subscribe(&request, &unchanged, sizeof(unchanged)) == VCP_ABI_DUPLICATE);
-    ++request.consumer;
-    CHECK(api.subscribe(&request, &unchanged, sizeof(unchanged)) == VCP_ABI_CAPACITY);
-    CHECK(unchanged.generation == 111 && unchanged.serial == 222);
-    CHECK(host.retire(generation) == VCP_ABI_BUSY);
-    if (stale.serial != 0) CHECK(api.unsubscribe(&stale) == VCP_ABI_STALE);
+    VcpCompatToken unchanged{111, 222};
+    CHECK(provider.subscribe(VCP_COMPAT_TICK, 1, record, &deliveries[0], unchanged) == Result::Rejected);
+    CHECK(provider.subscribe(VCP_COMPAT_TICK, static_cast<std::uint32_t>(clients + 1),
+                             record, &deliveries[0], unchanged) == Result::Rejected);
+    CHECK(unchanged.provider == 111 && unchanged.serial == 222);
+    CHECK(provider.close() == Result::Busy);
+    if (stale.serial != 0) {
+        const auto expected = stale.provider == generation ? Result::Rejected : Result::Invalid;
+        CHECK(provider.unsubscribe(stale) == expected);
+    }
 
     Delivery restarted{epoch};
-    const VcpAbiSubscribeV1 onReset{sizeof(VcpAbiSubscribeV1), 0, generation,
-                                   VCP_ABI_RESTART, 1, record, &restarted};
-    VcpAbiSubscriptionV1 resetToken{};
-    CHECK(api.subscribe(&onReset, &resetToken, sizeof(resetToken)) == VCP_ABI_OK);
-    CHECK(host.publish(generation, VCP_ABI_RESTART, {epoch, 1}) == VCP_ABI_OK);
+    restarted.site = VCP_COMPAT_RESTART;
+    VcpCompatToken resetToken{};
+    CHECK(provider.subscribe(VCP_COMPAT_RESTART, 1, record, &restarted, resetToken) == Result::Ok);
+    CHECK(provider.publish(VCP_COMPAT_RESTART, {epoch, 1}) == Result::Ok);
     CHECK(restarted.valid && restarted.calls == 1 && restarted.lastSequence == 1);
-    CHECK(host.publish(generation, VCP_ABI_TICK, {epoch, 1}) == VCP_ABI_OK);
-    CHECK(host.publish(generation, VCP_ABI_TICK, {epoch - 1, 2}) == VCP_ABI_INVALID);
-    CHECK(host.publish(generation, VCP_ABI_TICK, {epoch, 2}) == VCP_ABI_OK);
+    CHECK(provider.publish(VCP_COMPAT_TICK, {epoch, 1}) == Result::Ok);
+    CHECK(provider.publish(VCP_COMPAT_TICK, {epoch - 1, 2}) == Result::Invalid);
+    CHECK(provider.publish(VCP_COMPAT_TICK, {epoch, 2}) == Result::Ok);
     for (const auto& value : deliveries) CHECK(value.valid && value.calls == 2 && value.lastSequence == 2);
-    for (const auto& token : tokens) CHECK(api.unsubscribe(&token) == VCP_ABI_OK);
-    CHECK(api.unsubscribe(&resetToken) == VCP_ABI_OK);
+    for (const auto& token : tokens) CHECK(provider.unsubscribe(token) == Result::Ok);
+    CHECK(provider.unsubscribe(resetToken) == Result::Ok);
     stale = tokens.front();
-    CHECK(host.publish(generation, VCP_ABI_TICK, {epoch, 3}) == VCP_ABI_OK);
+    CHECK(provider.publish(VCP_COMPAT_TICK, {epoch, 3}) == Result::Ok);
     for (const auto& value : deliveries) CHECK(value.calls == 2);
     return true;
 }
 
-bool timeDispatch(Gateway& host, const VcpAbiTableV1& api, std::uint64_t generation,
-                  std::uint64_t epoch, double& emptyNs, double& loadedNs) {
+bool timeDispatch(Coordinator& provider, std::uint64_t epoch, double& emptyNs, double& loadedNs) {
     using Clock = std::chrono::steady_clock;
     std::array<Delivery, clients> deliveries{};
-    std::array<VcpAbiSubscriptionV1, clients> tokens{};
+    std::array<VcpCompatToken, clients> tokens{};
     std::array<double, batches> empty{}, loaded{};
     std::uint64_t sequence = 3;
     const auto timeBatch = [&] (double& ns) {
         const auto start = Clock::now();
         for (std::uint64_t i = 0; i < framesPerBatch; ++i) {
-            CHECK(host.publish(generation, VCP_ABI_TICK, {epoch, ++sequence}) == VCP_ABI_OK);
+            CHECK(provider.publish(VCP_COMPAT_TICK, {epoch, ++sequence}) == Result::Ok);
         }
         ns = std::chrono::duration<double, std::nano>(Clock::now() - start).count() / framesPerBatch;
         return true;
@@ -136,13 +136,12 @@ bool timeDispatch(Gateway& host, const VcpAbiTableV1& api, std::uint64_t generat
 
     for (std::size_t i = 0; i < clients; ++i) {
         deliveries[i].epoch = epoch;
-        const VcpAbiSubscribeV1 request{sizeof(VcpAbiSubscribeV1), 0, generation, VCP_ABI_TICK,
-                                       static_cast<std::uint32_t>(i + 1), record, &deliveries[i]};
-        CHECK(api.subscribe(&request, &tokens[i], sizeof(tokens[i])) == VCP_ABI_OK);
+        CHECK(provider.subscribe(VCP_COMPAT_TICK, static_cast<std::uint32_t>(i + 1),
+                                 record, &deliveries[i], tokens[i]) == Result::Ok);
     }
     for (auto& value : loaded) CHECK(timeBatch(value));
     for (const auto& value : deliveries) CHECK(value.valid && value.calls == framesPerBatch * batches);
-    for (const auto& token : tokens) CHECK(api.unsubscribe(&token) == VCP_ABI_OK);
+    for (const auto& token : tokens) CHECK(provider.unsubscribe(token) == Result::Ok);
     std::sort(empty.begin(), empty.end());
     std::sort(loaded.begin(), loaded.end());
     emptyNs = empty[1];
@@ -150,38 +149,35 @@ bool timeDispatch(Gateway& host, const VcpAbiTableV1& api, std::uint64_t generat
     return true;
 }
 
-bool runWindow(Gateway& host, const VcpAbiTableV1& api, std::uint64_t generation, SiteLedger& ledger,
-               VcpAbiSubscriptionV1& stale, double& emptyNs, double& loadedNs) {
+bool runWindow(std::uint64_t generation, SiteLedger& ledger,
+               VcpCompatToken& stale, double& emptyNs, double& loadedNs) {
     Coordinator provider(ledger, generation, 1);
-    CHECK(provider.start() == Result::Ok && host.mount(provider) == VCP_ABI_OK);
+    CHECK(provider.start() == Result::Ok);
     for (std::uint64_t epoch = 2; epoch < 2 + epochsPerWindow; ++epoch) {
         CHECK(exerciseBuffers());
-        CHECK(exerciseEpoch(host, api, generation, epoch, stale));
+        CHECK(exerciseEpoch(provider, generation, epoch, stale));
     }
-    CHECK(timeDispatch(host, api, generation, 1 + epochsPerWindow, emptyNs, loadedNs));
-    CHECK(host.retire(generation) == VCP_ABI_OK);
-    CHECK(api.unsubscribe(&stale) == VCP_ABI_STALE);
+    CHECK(timeDispatch(provider, 1 + epochsPerWindow, emptyNs, loadedNs));
+    CHECK(provider.close() == Result::Ok);
+    CHECK(provider.unsubscribe(stale) == Result::NotActive);
     return true;
 }
 
 bool run() {
-    VcpAbiTableV1 api{};
-    CHECK(VanillaPlus_QueryAbi(VCP_ABI_MAJOR, VCP_ABI_MINOR, &api, sizeof(api)) == VCP_ABI_OK);
-    auto& host = gateway();
     const Sites bytes{};
     SiteLedger ledger(bytes, bytes);
-    VcpAbiSubscriptionV1 stale{};
+    VcpCompatToken stale{};
     double empty{}, loaded{};
     // Two complete windows of warm-up are excluded from measurement.
-    CHECK(runWindow(host, api, 1, ledger, stale, empty, loaded));
-    CHECK(runWindow(host, api, 2, ledger, stale, empty, loaded));
+    CHECK(runWindow(1, ledger, stale, empty, loaded));
+    CHECK(runWindow(2, ledger, stale, empty, loaded));
 #ifdef _WIN32
     endurance::Series resources{};
     CHECK(endurance::measure(resources.front()));
 #endif
     std::array<double, endurance::sampleCount - 1> emptyTimes{}, loadedTimes{};
     for (std::size_t i = 0; i < emptyTimes.size(); ++i) {
-        CHECK(runWindow(host, api, i + 3, ledger, stale, emptyTimes[i], loadedTimes[i]));
+        CHECK(runWindow(i + 3, ledger, stale, emptyTimes[i], loadedTimes[i]));
 #ifdef _WIN32
         CHECK(endurance::measure(resources[i + 1]));
 #endif
