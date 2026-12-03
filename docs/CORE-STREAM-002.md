@@ -21,3 +21,7 @@ La política efectiva local es `Restricted`; no se encontró otra instalación d
 ## Primer resultado de GitHub Actions
 
 [Windows smoke 47040954464](https://github.com/castrorios98/vanilla-core-plus/actions/runs/47040954464) falló. El capturador reportó disco físico `0 C:`
+
+## Corrección del descubrimiento y repetición
+
+Los conjuntos de instancia única como RAM exponen sus rutas en `Paths`, no en `PathsWithInstances`. En la consulta local en español, el conjunto clásico de proceso devolvió nombres repetidos al enumerar instancias. La consulta PDH con prefijo y el contador ID sí distinguió `powershell` de `powershell#1`, y el conjunto V2 también confirmó el PID. El capturador usa el prefijo concreto devuelto por PDH y vuelve a comprobar el ID en cada muestra. La prueba conserva un handle del capturador para leer su código de salida tras la espera. Ambos scripts pasaron el parser. La ejecución de repetición se disparó desde `2c313e58a98334eb7fc302d1a725e3347d39d2a5`.
