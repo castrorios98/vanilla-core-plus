@@ -13,3 +13,9 @@ Se reutilizarán Gateway, TrafficFrameAdapter y NativeFrameClock. COMPAT-010 res
 - Al variar la prueba se suspende la publicación Core. Hasta confirmar la retirada de todos los callbacks se evita activar la ruta autónoma en paralelo. Sin Core autorizado, o después de la retirada, el callback existente conserva su entrega autónoma. La revalidación se hace entre callbacks con una revisión nueva. Cada frame usa la ranura canónica existente.
 
 El host modelará autorización, rechazo y recuperación, y contará muestras, avisos, llamadas originales y wrappers. Los hechos nativos pendientes incluyen el emisor de evidencia, la compatibilidad de los módulos exactos y el orden de carga efectivo. Sin ejecuciones todavía.
+
+## Checkpoint 2. Fixture y reserva
+
+Implementado un permiso de integración de un titular. Compara exactamente tres cadenas simbólicas ordenadas, las identidades sintéticas del build y del cargador, el publicador y la cobertura del aviso. Una revisión nueva se consume al examinarla; cambiar la prueba revoca el permiso y exige observar otra revisión. El host protege la retirada cooperativa y reutiliza la ranura de frame de COMPAT-008/009. Si el gateway se vuelve ambiguo al publicar, se vuelve al callback autónomo al confirmar la retirada. Cuando una baja queda ocupada, ambos caminos quedan suspendidos para ese frame y el siguiente callback reintenta la baja.
+
+El host incluye un modelo fijo de wrappers SilentPatch alrededor de cada llamada original. Sólo el primer aviso abre la transición, aunque se ejecute el wrapper de recuperación. Las pruebas preparadas cuentan ambas cadenas, la publicación Core y las muestras autónomas. La comprobación de prueba es de tamaño fijo y contiene valores, no direcciones. El manifiesto de prueba no concede confianza a ningún módulo real. Se revisó que el único cambio de CMake esté en BUILD_TESTING Win32. Sin ejecuciones aún. Turno reservado para el nuevo host en Release y Debug, un job.
