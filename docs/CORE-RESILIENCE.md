@@ -28,3 +28,7 @@ La compilación terminó. CTest Release pasó 21/22. Falló únicamente el estr�
 ## Fixture de saturación corregido
 
 El registro considera globalmente único el ID, incluso si el rango es disjunto. Se generó un ID distinto por entrada en el fixture y se conservó un duplicado exacto y un solapamiento como controles negativos. No cambió `src/patch_registry.cpp`. [Fuentes corregidas](https://github.com/castrorios98/vanilla-core-plus/commit/a631bc7a6feaaa305780febdfa91274d6742ca87) `a631bc7a6feaaa305780febdfa91274d6742ca87`. Se mantiene el turno serial.
+
+## Release verificado y frontera de la ABI
+
+Win32 Release pasó 22/22 con la corrección, incluidos los tres escenarios nuevos. El host conservó 71 handles y pasó de 1 179 648 a 1 257 472 bytes privados, con meseta en las cuatro últimas muestras. El estrés portable conservó 70 handles y 1 105 920 bytes en todas las ventanas. El run Linux [47042557724](https://github.com/castrorios98/vanilla-core-plus/actions/runs/47042557724) configuró pero no compiló el gateway: su cabecera define explícitamente Win32 x86 como única plataforma soportada. No se ejecutaron sanitizadores en ese run. Para la suite común se usará el coordinador portable que el gateway ya consume. El contrato de ABI Win32 conservará sus pruebas existentes.
