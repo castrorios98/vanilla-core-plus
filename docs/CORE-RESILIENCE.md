@@ -5,3 +5,14 @@ Base elegida: `94aa1a4e30c802d83ee11385ec95e118bafc274f` (COMPAT-012), verificad
 Revisados AGENTS del proyecto y Hub, WORKFLOW, TASKS, PROJECTS, ECOSYSTEM-001 y el protocolo pre-GTA. La suite comprobará únicamente productores y consumidores de prueba, propiedad de recursos y bajas en host aislado. No cambia las dependencias ni el comportamiento de los mods. No autoriza instalar Core o probarlo en GTA.
 
 Se encontró Visual Studio Build Tools con MSVC y los archivos de runtime ASan i386. Su funcionamiento todavía debe demostrarse. Plan: reutilizar fixtures existentes, registrar muestras tras calentamiento, usar un control de retención deliberada y someter los hosts a pruebas con límite de tiempo.
+
+## Suite implementada
+
+[Fuentes a probar](https://github.com/castrorios98/vanilla-core-plus/commit/f0a1ca82fe90a517cf5163fa18c331e805cbea2d) `f0a1ca82fe90a517cf5163fa18c331e805cbea2d`, árbol `3e44d0b078b24367a6e356d93578738d4ff4a165` igual al índice local. Cambios en CMake opt-in y tres archivos en tests. El host existente conserva su modo predeterminado, oráculos de estado y log, inicialización concurrente, descarga y mapa de imagen. El conector rechazó la primera creación de commit por el nombre del campo de repositorio; se corrigió el argumento y se verificó la referencia sin forzarla.
+
+- Portable: dos ventanas de calentamiento y ocho de 40 reinicios, 16 clientes Tick por época, rechazo de duplicados, saturación, bajas caducadas, retirada ocupada y verificación de entrega. También satura anillos de log y frametime y el registro por rangos sintéticos.
+- Host: 60 pares de inicialización/descarga (módulo pasivo y fixture de fallo) por ventana; una de calentamiento y ocho observadas. Se registran memoria privada, working set, pico y handles.
+- Control de recursos: probar la misma reserva con y sin liberar antes de la muestra. Se retienen deliberadamente 1 MiB comprometido y un evento por intervalo y al final se liberan. El umbral privado sólo señala crecimiento sostenido; las muestras brutas se conservan.
+- Coste: mediana de tres lotes de 4096 publicaciones con cero y 16 callbacks triviales por ventana. No se usa como puerta de FPS.
+
+Turno local reservado.
