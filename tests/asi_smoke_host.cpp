@@ -15,6 +15,9 @@ namespace {
 using InitializeAsi = void(__cdecl*)();
 using GetBootstrapStatus = std::uint32_t(__cdecl*)();
 using GetBootstrapLog = std::uint32_t(__cdecl*)(char*, std::uint32_t);
+using GetHostFingerprint = std::uint32_t(__cdecl*)(std::uint8_t*, std::uint32_t);
+using GetHostPeTimestamp = std::uint32_t(__cdecl*)();
+using GetHostImageSize = std::uint32_t(__cdecl*)();
 
 template <typename Function>
 Function loadExport(HMODULE module, const char* name) noexcept {
@@ -46,10 +49,29 @@ int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
     const auto get_status =
         loadExport<GetBootstrapStatus>(module, "VcpGetBootstrapStatus");
     const auto get_log = loadExport<GetBootstrapLog>(module, "VcpGetBootstrapLog");
-    if (initialize == nullptr || get_status == nullptr || get_log == nullptr) {
+    const auto fingerprint = loadExport<GetHostFingerprint>(module, "VcpGetHostFingerprint");
+    const auto get_pe_timestamp = loadExport<GetHostPeTimestamp>(module, "VcpGetHostPeTimestamp");
+    const auto get_image_size = loadExport<GetHostImageSize>(module, "VcpGetHostImageSize");
+    if (initialize == nullptr || get_status == nullptr || get_log == nullptr ||
+        fingerprint == nullptr || get_pe_timestamp == nullptr || get_image_size == nullptr) {
         std::cerr << "Required ASI exports were not found.\n";
         FreeLibrary(module);
         return 3;
+    }
+
+    std::array<std::uint8_t, 32> beforeInit{};
+    beforeInit.fill(0xA5);
+    if (fingerprint(beforeInit.data(), static_cast<std::uint32_t>(beforeInit.size())) != 0 ||
+        beforeInit.front() != 0xA5 || beforeInit.back() != 0xA5) {
+        std::cerr << "Fingerprint must be unavailable before bootstrap.\\n";
+        FreeLibrary(module);
+        return 17;
+    }
+    // PE identity fields must also be unavailable (fail-closed) before bootstrap.
+    if (get_pe_timestamp() != 0 || get_image_size() != 0) {
+        std::cerr << "PE identity fields must return 0 before bootstrap.\n";
+        FreeLibrary(module);
+        return 32;
     }
 
     const auto not_run = static_cast<std::uint32_t>(vcp::BootstrapStatus::NotRun);
@@ -73,6 +95,53 @@ int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
         std::cerr << "Host inspection did not produce the expected terminal status.\n";
         FreeLibrary(module);
         return 5;
+    }
+    // After a successful bootstrap, PE identity fields must be non-zero.
+    // After a failed bootstrap (InspectionFailed), they must stay zero.
+    const bool expectPeFields = (expected == vcp::BootstrapStatus::UnrecognizedBuild);
+    const auto observed_timestamp = get_pe_timestamp();
+    const auto observed_image_size = get_image_size();
+    if (expectPeFields && (observed_timestamp == 0 || observed_image_size == 0)) {
+        std::cerr << "PE identity fields must be non-zero after successful bootstrap.\n";
+        FreeLibrary(module);
+        return 33;
+    }
+    if (!expectPeFields && (observed_timestamp != 0 || observed_image_size != 0)) {
+        std::cerr << "PE identity fields must remain zero after failed bootstrap.\n";
+        FreeLibrary(module);
+        return 34;
+    }
+    std::array<std::uint8_t, 34> digest{};
+    digest.fill(0xA5);
+    if (fingerprint(nullptr, 32) != 0 || fingerprint(digest.data(), 31) != 0 ||
+        digest.front() != 0xA5 || digest.back() != 0xA5) {
+        std::cerr << "Fingerprint export violated its buffer contract.\\n";
+        FreeLibrary(module);
+        return 14;
+    }
+    const auto expectedDigestLength = expected == vcp::BootstrapStatus::UnrecognizedBuild ? 32u : 0u;
+    if (fingerprint(digest.data() + 1, 32) != expectedDigestLength ||
+        digest.front() != 0xA5 || digest.back() != 0xA5) {
+        std::cerr << "Fingerprint export failed its read-only diagnostic contract.\\n";
+        FreeLibrary(module);
+        return 15;
+    }
+
+
+    if (expectedDigestLength == 32u) {
+        std::array<std::uint8_t, 32> second{};
+        if (fingerprint(second.data(), 32) != 32 ||
+            std::memcmp(second.data(), digest.data() + 1, 32) != 0) {
+            std::cerr << "Cached fingerprint was not stable.\\n";
+            FreeLibrary(module);
+            return 18;
+        }
+    }
+
+    if (get_status() != terminal) {
+        std::cerr << "Fingerprint diagnostic changed bootstrap state.\\n";
+        FreeLibrary(module);
+        return 16;
     }
     const auto message_length = get_log(log_message, sizeof(log_message));
     if (message_length == 0 ||
