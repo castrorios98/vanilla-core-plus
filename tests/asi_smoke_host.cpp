@@ -54,6 +54,15 @@ int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
         return 3;
     }
 
+    std::array<std::uint8_t, 32> beforeInit{};
+    beforeInit.fill(0xA5);
+    if (fingerprint(beforeInit.data(), static_cast<std::uint32_t>(beforeInit.size())) != 0 ||
+        beforeInit.front() != 0xA5 || beforeInit.back() != 0xA5) {
+        std::cerr << "Fingerprint must be unavailable before bootstrap.\\n";
+        FreeLibrary(module);
+        return 17;
+    }
+
     const auto not_run = static_cast<std::uint32_t>(vcp::BootstrapStatus::NotRun);
     const auto terminal = static_cast<std::uint32_t>(expected);
     char log_message[160]{};
@@ -92,6 +101,16 @@ int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
         return 15;
     }
 
+
+    if (expectedDigestLength == 32u) {
+        std::array<std::uint8_t, 32> second{};
+        if (fingerprint(second.data(), 32) != 32 ||
+            std::memcmp(second.data(), digest.data() + 1, 32) != 0) {
+            std::cerr << "Cached fingerprint was not stable.\\n";
+            FreeLibrary(module);
+            return 18;
+        }
+    }
 
     if (get_status() != terminal) {
         std::cerr << "Fingerprint diagnostic changed bootstrap state.\\n";
