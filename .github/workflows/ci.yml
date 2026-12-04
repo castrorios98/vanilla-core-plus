@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, core-001, core-002, 'chatgpt/interop-*', 'chatgpt/core-police-fingerprint-diagnostic', codex/core-003-hardening]
   pull_request:
-    branches: [main]
+    branches: [main, codex/core-016-private-traffic-host]
 
 jobs:
   portable:
