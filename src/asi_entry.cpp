@@ -17,6 +17,8 @@ std::atomic<vcp::BootstrapStatus> g_bootstrap_status{
     vcp::BootstrapStatus::NotRun};
 vcp::BoundedLog g_bootstrap_log;
 std::array<std::uint8_t, 32> g_host_digest{};
+std::uint32_t g_host_pe_timestamp{0};
+std::uint32_t g_host_image_size{0};
 
 } // namespace
 
@@ -32,7 +34,9 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI() noexcept {
     // Publish the fingerprint once, before the terminal status release-store.
     // Consumers acquire the status before reading the immutable bytes.
     if (inspection && inspection.pe) {
-        g_host_digest = inspection.pe.fingerprint.sha256;
+        g_host_digest       = inspection.pe.fingerprint.sha256;
+        g_host_pe_timestamp = inspection.pe.fingerprint.pe_timestamp;
+        g_host_image_size   = inspection.pe.fingerprint.image_size;
     }
     g_bootstrap_log.push(
         inspection ? vcp::LogLevel::Info : vcp::LogLevel::Warning,
@@ -86,6 +90,24 @@ VcpGetBootstrapLog(char* output, std::uint32_t capacity) noexcept {
     }
     output[copied] = '\0';
     return static_cast<std::uint32_t>(copied);
+}
+
+// Read-only PE identity fields cached at bootstrap. Fail-closed: return 0
+// until bootstrap completes with UnrecognizedBuild. These values are written
+// once before the terminal status store and are safe to read after acquiring
+// the status with memory_order_acquire.
+extern "C" __declspec(dllexport) std::uint32_t __cdecl
+VcpGetHostPeTimestamp() noexcept {
+    if (g_bootstrap_status.load(std::memory_order_acquire) !=
+            vcp::BootstrapStatus::UnrecognizedBuild) return 0;
+    return g_host_pe_timestamp;
+}
+
+extern "C" __declspec(dllexport) std::uint32_t __cdecl
+VcpGetHostImageSize() noexcept {
+    if (g_bootstrap_status.load(std::memory_order_acquire) !=
+            vcp::BootstrapStatus::UnrecognizedBuild) return 0;
+    return g_host_image_size;
 }
 
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
