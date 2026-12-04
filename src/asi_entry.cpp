@@ -38,6 +38,18 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI() noexcept {
         std::memory_order_release);
 }
 
+// Read-only diagnostic. Does not admit a game build, publish police evidence,
+// or install a native hook. Call only outside loader lock.
+extern "C" __declspec(dllexport) std::uint32_t __cdecl
+VcpGetHostFingerprint(std::uint8_t* output, std::uint32_t capacity) noexcept {
+    constexpr std::uint32_t bytes = 32;
+    if (output == nullptr || capacity < bytes) return 0;
+    const auto inspection = vcp::inspectHostExecutable();
+    if (!inspection || !inspection.pe) return 0;
+    std::memcpy(output, inspection.pe.fingerprint.sha256.data(), bytes);
+    return bytes;
+}
+
 extern "C" __declspec(dllexport) std::uint32_t __cdecl
 VcpGetBootstrapStatus() noexcept {
     return static_cast<std::uint32_t>(
