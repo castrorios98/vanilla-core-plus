@@ -93,6 +93,11 @@ int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
     }
 
 
+    if (get_status() != terminal) {
+        std::cerr << "Fingerprint diagnostic changed bootstrap state.\\n";
+        FreeLibrary(module);
+        return 16;
+    }
     const auto message_length = get_log(log_message, sizeof(log_message));
     if (message_length == 0 ||
         std::strlen(log_message) != static_cast<std::size_t>(message_length)) {
