@@ -54,22 +54,6 @@ int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
         return 3;
     }
 
-    std::array<std::uint8_t, 34> digest{};
-    digest.fill(0xA5);
-    if (fingerprint(nullptr, 32) != 0 || fingerprint(digest.data(), 31) != 0 ||
-        digest.front() != 0xA5 || digest.back() != 0xA5) {
-        std::cerr << "Fingerprint export violated its buffer contract.\\n";
-        FreeLibrary(module);
-        return 14;
-    }
-    const auto expectedDigestLength = expected == vcp::BootstrapStatus::UnrecognizedBuild ? 32u : 0u;
-    if (fingerprint(digest.data() + 1, 32) != expectedDigestLength ||
-        digest.front() != 0xA5 || digest.back() != 0xA5) {
-        std::cerr << "Fingerprint export failed its read-only diagnostic contract.\\n";
-        FreeLibrary(module);
-        return 15;
-    }
-
     const auto not_run = static_cast<std::uint32_t>(vcp::BootstrapStatus::NotRun);
     const auto terminal = static_cast<std::uint32_t>(expected);
     char log_message[160]{};
@@ -92,6 +76,23 @@ int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
         FreeLibrary(module);
         return 5;
     }
+    std::array<std::uint8_t, 34> digest{};
+    digest.fill(0xA5);
+    if (fingerprint(nullptr, 32) != 0 || fingerprint(digest.data(), 31) != 0 ||
+        digest.front() != 0xA5 || digest.back() != 0xA5) {
+        std::cerr << "Fingerprint export violated its buffer contract.\\n";
+        FreeLibrary(module);
+        return 14;
+    }
+    const auto expectedDigestLength = expected == vcp::BootstrapStatus::UnrecognizedBuild ? 32u : 0u;
+    if (fingerprint(digest.data() + 1, 32) != expectedDigestLength ||
+        digest.front() != 0xA5 || digest.back() != 0xA5) {
+        std::cerr << "Fingerprint export failed its read-only diagnostic contract.\\n";
+        FreeLibrary(module);
+        return 15;
+    }
+
+
     const auto message_length = get_log(log_message, sizeof(log_message));
     if (message_length == 0 ||
         std::strlen(log_message) != static_cast<std::size_t>(message_length)) {
