@@ -15,6 +15,7 @@ namespace {
 using InitializeAsi = void(__cdecl*)();
 using GetBootstrapStatus = std::uint32_t(__cdecl*)();
 using GetBootstrapLog = std::uint32_t(__cdecl*)(char*, std::uint32_t);
+using GetHostFingerprint = std::uint32_t(__cdecl*)(std::uint8_t*, std::uint32_t);
 
 template <typename Function>
 Function loadExport(HMODULE module, const char* name) noexcept {
@@ -46,10 +47,27 @@ int cycle(const wchar_t* path, vcp::BootstrapStatus expected) {
     const auto get_status =
         loadExport<GetBootstrapStatus>(module, "VcpGetBootstrapStatus");
     const auto get_log = loadExport<GetBootstrapLog>(module, "VcpGetBootstrapLog");
-    if (initialize == nullptr || get_status == nullptr || get_log == nullptr) {
+    const auto fingerprint = loadExport<GetHostFingerprint>(module, "VcpGetHostFingerprint");
+    if (initialize == nullptr || get_status == nullptr || get_log == nullptr || fingerprint == nullptr) {
         std::cerr << "Required ASI exports were not found.\n";
         FreeLibrary(module);
         return 3;
+    }
+
+    std::array<std::uint8_t, 34> digest{};
+    digest.fill(0xA5);
+    if (fingerprint(nullptr, 32) != 0 || fingerprint(digest.data(), 31) != 0 ||
+        digest.front() != 0xA5 || digest.back() != 0xA5) {
+        std::cerr << "Fingerprint export violated its buffer contract.\\n";
+        FreeLibrary(module);
+        return 14;
+    }
+    const auto expectedDigestLength = expected == vcp::BootstrapStatus::UnrecognizedBuild ? 32u : 0u;
+    if (fingerprint(digest.data() + 1, 32) != expectedDigestLength ||
+        digest.front() != 0xA5 || digest.back() != 0xA5) {
+        std::cerr << "Fingerprint export failed its read-only diagnostic contract.\\n";
+        FreeLibrary(module);
+        return 15;
     }
 
     const auto not_run = static_cast<std::uint32_t>(vcp::BootstrapStatus::NotRun);
