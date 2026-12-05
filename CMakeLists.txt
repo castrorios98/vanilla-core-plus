@@ -275,6 +275,16 @@ if(BUILD_TESTING)
     add_test(NAME vcp_coop_producer_model COMMAND vcp_coop_producer_model)
 endif()
 
+# CORE-026 portable identity/integrity conformance suite. Contract-only and
+# self-contained: it includes no production header and links nothing into the ASI.
+if(BUILD_TESTING)
+    add_executable(vcp_core026_identity_tests tests/core026/core_026_tests.cpp)
+    target_include_directories(vcp_core026_identity_tests PRIVATE tests/core026)
+    vcp_enable_warnings(vcp_core026_identity_tests)
+    add_test(NAME vcp_core026_identity_tests COMMAND vcp_core026_identity_tests)
+    set_tests_properties(vcp_core026_identity_tests PROPERTIES TIMEOUT 60)
+endif()
+
 if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     add_library(vcp_private_traffic_receiver SHARED
         tests/coop_private/receiver.cpp tests/coop_private/receiver.def)
