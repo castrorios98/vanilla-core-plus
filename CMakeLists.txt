@@ -30,6 +30,7 @@ endfunction()
 add_library(vcp_core STATIC
     src/capacity_limit.cpp
     src/config.cpp
+    src/distant_lights.cpp
     src/executable_identity.cpp
     src/frame_rate_correction.cpp
     src/game_timer.cpp
@@ -326,6 +327,15 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_limit001_tests)
     add_test(NAME vcp_limit001_tests COMMAND vcp_limit001_tests)
     set_tests_properties(vcp_limit001_tests PROPERTIES TIMEOUT 60)
+endif()
+
+# RENDER-001 distant lights/LOD selector. Pure math: no RenderWare, no hook.
+if(BUILD_TESTING)
+    add_executable(vcp_render001_tests tests/render001_tests.cpp)
+    target_link_libraries(vcp_render001_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_render001_tests)
+    add_test(NAME vcp_render001_tests COMMAND vcp_render001_tests)
+    set_tests_properties(vcp_render001_tests PROPERTIES TIMEOUT 60)
 endif()
 
 if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
