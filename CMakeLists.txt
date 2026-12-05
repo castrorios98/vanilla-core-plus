@@ -21,7 +21,7 @@ option(VCP_BUILD_ASI "Build the inert Windows x86 ASI entry point" ${WIN32})
 
 function(vcp_enable_warnings target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /WX $<$<COMPILE_LANGUAGE:CXX>:/permissive->)
+        target_compile_options(${target} PRIVATE /W4 /WX /EHsc $<$<COMPILE_LANGUAGE:CXX>:/permissive->)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
@@ -33,9 +33,10 @@ add_library(vcp_core STATIC
     src/frame_time_window.cpp
     src/log_buffer.cpp
     src/patch_registry.cpp
-    src/tick_broker.cpp
+    src/police_identity.cpp
     src/pe_image.cpp
     src/sha256.cpp
+    src/tick_broker.cpp
 )
 target_include_directories(vcp_core PUBLIC include)
 
@@ -80,6 +81,11 @@ if(BUILD_TESTING)
     target_link_libraries(vcp_core_tests PRIVATE vcp_core Threads::Threads)
     vcp_enable_warnings(vcp_core_tests)
     add_test(NAME vcp_core_tests COMMAND vcp_core_tests)
+
+    add_executable(vcp_police_identity_tests tests/test_police_identity.cpp)
+    target_link_libraries(vcp_police_identity_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_police_identity_tests)
+    add_test(NAME vcp_police_identity_tests COMMAND vcp_police_identity_tests)
 endif()
 
 if(BUILD_TESTING)
