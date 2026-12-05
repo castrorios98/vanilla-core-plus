@@ -285,6 +285,16 @@ if(BUILD_TESTING)
     set_tests_properties(vcp_core026_identity_tests PROPERTIES TIMEOUT 60)
 endif()
 
+# FPS-001 frame-rate correction. Portable math only: no hook, no game memory,
+# and nothing in this target is called by the ASI entry point.
+if(BUILD_TESTING)
+    add_executable(vcp_fps001_tests tests/fps001_tests.cpp src/frame_rate_correction.cpp)
+    target_include_directories(vcp_fps001_tests PRIVATE include)
+    vcp_enable_warnings(vcp_fps001_tests)
+    add_test(NAME vcp_fps001_tests COMMAND vcp_fps001_tests)
+    set_tests_properties(vcp_fps001_tests PROPERTIES TIMEOUT 60)
+endif()
+
 if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     add_library(vcp_private_traffic_receiver SHARED
         tests/coop_private/receiver.cpp tests/coop_private/receiver.def)
