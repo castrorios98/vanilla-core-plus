@@ -39,6 +39,7 @@ add_library(vcp_core STATIC
     src/patch_registry.cpp
     src/tick_broker.cpp
     src/pe_image.cpp
+    src/render_state_scope.cpp
     src/sha256.cpp
     src/streaming_budget.cpp
 )
@@ -336,6 +337,15 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_render001_tests)
     add_test(NAME vcp_render001_tests COMMAND vcp_render001_tests)
     set_tests_properties(vcp_render001_tests PROPERTIES TIMEOUT 60)
+endif()
+
+# RENDER-002 alpha-test state scope. Mock sink only: no RenderWare, no hook.
+if(BUILD_TESTING)
+    add_executable(vcp_render002_tests tests/render002_tests.cpp)
+    target_link_libraries(vcp_render002_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_render002_tests)
+    add_test(NAME vcp_render002_tests COMMAND vcp_render002_tests)
+    set_tests_properties(vcp_render002_tests PROPERTIES TIMEOUT 60)
 endif()
 
 if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
