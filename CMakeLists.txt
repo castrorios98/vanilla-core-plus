@@ -31,6 +31,7 @@ add_library(vcp_core STATIC
     src/config.cpp
     src/executable_identity.cpp
     src/frame_rate_correction.cpp
+    src/game_timer.cpp
     src/frame_time_window.cpp
     src/log_buffer.cpp
     src/patch_registry.cpp
@@ -295,6 +296,16 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_fps001_tests)
     add_test(NAME vcp_fps001_tests COMMAND vcp_fps001_tests)
     set_tests_properties(vcp_fps001_tests PROPERTIES TIMEOUT 60)
+endif()
+
+# FIX-001 corrected game timer. Portable only: no hook, no game memory, and the
+# ASI entry point never calls it.
+if(BUILD_TESTING)
+    add_executable(vcp_fix001_tests tests/fix001_tests.cpp)
+    target_link_libraries(vcp_fix001_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_fix001_tests)
+    add_test(NAME vcp_fix001_tests COMMAND vcp_fix001_tests)
+    set_tests_properties(vcp_fix001_tests PROPERTIES TIMEOUT 60)
 endif()
 
 if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
