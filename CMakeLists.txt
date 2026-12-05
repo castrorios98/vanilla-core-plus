@@ -28,6 +28,7 @@ function(vcp_enable_warnings target)
 endfunction()
 
 add_library(vcp_core STATIC
+    src/capacity_limit.cpp
     src/config.cpp
     src/executable_identity.cpp
     src/frame_rate_correction.cpp
@@ -316,6 +317,15 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_mem001_tests)
     add_test(NAME vcp_mem001_tests COMMAND vcp_mem001_tests)
     set_tests_properties(vcp_mem001_tests PROPERTIES TIMEOUT 60)
+endif()
+
+# LIMIT-001 reversible capacity limit. Synthetic pools and allocator only.
+if(BUILD_TESTING)
+    add_executable(vcp_limit001_tests tests/limit001_tests.cpp)
+    target_link_libraries(vcp_limit001_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_limit001_tests)
+    add_test(NAME vcp_limit001_tests COMMAND vcp_limit001_tests)
+    set_tests_properties(vcp_limit001_tests PROPERTIES TIMEOUT 60)
 endif()
 
 if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
