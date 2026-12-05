@@ -68,6 +68,23 @@ ClaimResult PatchRegistry::reserve(std::uintptr_t address, std::size_t length,
     return ClaimResult::Reserved;
 }
 
+bool PatchRegistry::release(std::uintptr_t address, std::string_view patch_id,
+                           std::string_view owner) noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (std::size_t index = 0; index < count_; ++index) {
+        const auto& claim = claims_[index];
+        if (claim.address != address || !equals(claim.patch_id, patch_id) ||
+            !equals(claim.owner, owner)) {
+            continue;
+        }
+        claims_[index] = claims_[count_ - 1];
+        claims_[count_ - 1] = Claim{};
+        --count_;
+        return true;
+    }
+    return false;
+}
+
 std::size_t PatchRegistry::size() const noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     return count_;

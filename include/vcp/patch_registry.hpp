@@ -23,6 +23,10 @@ public:
     ClaimResult reserve(std::uintptr_t address, std::size_t length,
                         std::string_view patch_id,
                         std::string_view owner) noexcept;
+    // Gives back a claim this owner holds, so a failed or rolled-back install
+    // does not block the site for the rest of the process.
+    bool release(std::uintptr_t address, std::string_view patch_id,
+                 std::string_view owner) noexcept;
     std::size_t size() const noexcept;
 
 private:
