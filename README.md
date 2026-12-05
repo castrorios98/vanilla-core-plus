@@ -50,3 +50,14 @@ ctest --test-dir build -C Release --output-on-failure
 See [CORE-001 implementation notes](docs/core-001.md) for safety limits and rollback. See the [upstream audit](docs/research-001-upstream-audit.md) for pinned revisions, licenses, and compatibility findings.
 
 See [CORE-002 implementation notes](docs/core-002.md) for range-based patch ownership and the versioned INI schema.
+
+### Portable candidates (not active)
+
+These candidates compile into `vcp_core` and pass their suites, but **none is hooked, loaded into GTA or validated in-game**:
+
+- [FPS-001](docs/FPS-001-FRAMERATE-CORRECTION.md) — frame-rate-correct vehicle deceleration (linear and exponential), tested at 30/40/60 FPS.
+- [FIX-001](docs/FIX-001-SILENTPATCH-TIMER.md) — game clock that does not freeze above 1000 FPS.
+- [MEM-001](docs/MEM-001-STREAMING-BUDGET.md) — validated streaming memory budget.
+- [LIMIT-001](docs/LIMIT-001-CAPACITY-LIMIT.md) — reversible capacity-expansion mechanism.
+
+No executable fingerprint is approved and no candidate is called from `asi_entry.cpp`.
