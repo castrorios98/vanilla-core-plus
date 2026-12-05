@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "vcp/frame_pacing.hpp"
 #include "vcp/streaming_budget.hpp"
 #include "vcp/streaming_scheduler.hpp"
 
@@ -34,6 +35,9 @@ struct FrameRateSettings {
     // Vanilla decrement per reference frame (the documented `0.9f`-style value).
     double per_frame_deceleration{0.9};
     bool exponential{false};
+    // VIGIL-001 frame pacer: spin phase and learned overshoot cap.
+    double pacing_spin_ms{1.5};
+    double pacing_correction_ms{12.0};
 };
 
 struct LimitSettings {

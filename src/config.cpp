@@ -143,6 +143,8 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
     bool referenceFpsSeen = false;
     bool decelerationSeen = false;
     bool modelSeen = false;
+    bool pacingSpinSeen = false;
+    bool pacingCorrectionSeen = false;
     bool streamingKeysSeen[8]{};
     std::size_t streamingLine = 0;
 
@@ -273,6 +275,30 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
                         staged.frame_rate.exponential = true;
                     } else {
                         error = ConfigError::InvalidValue;
+                    }
+                }
+            } else if (key == "PacingSpinMillis") {
+                if (pacingSpinSeen) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    pacingSpinSeen = true;
+                    double parsed = 0.0;
+                    if (!parseFloating(value, parsed) || parsed < 0.0 || parsed > 5.0) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.frame_rate.pacing_spin_ms = parsed;
+                    }
+                }
+            } else if (key == "PacingCorrectionMillis") {
+                if (pacingCorrectionSeen) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    pacingCorrectionSeen = true;
+                    double parsed = 0.0;
+                    if (!parseFloating(value, parsed) || parsed < 0.0 || parsed > 20.0) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.frame_rate.pacing_correction_ms = parsed;
                     }
                 }
             } else {
@@ -469,6 +495,14 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
         !scheduler.configure(staged.stream_scheduler)) {
         result.error = ConfigError::InvalidValue;
         result.line = streamingLine;
+        return result;
+    }
+    if (FramePacer pacer;
+        !pacer.configure(FramePacingConfig{staged.frame_rate.reference_fps,
+                                           staged.frame_rate.pacing_spin_ms,
+                                           staged.frame_rate.pacing_correction_ms})) {
+        result.error = ConfigError::InvalidValue;
+        result.line = lineNumber;
         return result;
     }
     if (limitsSectionUsed) {

@@ -36,7 +36,10 @@ add_library(vcp_core STATIC
     src/game_timer.cpp
     src/frame_time_window.cpp
     src/log_buffer.cpp
+    src/aim_sensitivity.cpp
+    src/frame_pacing.cpp
     src/module_adapters.cpp
+    src/native_binding.cpp
     src/patch_registry.cpp
     src/tick_broker.cpp
     src/pe_image.cpp
@@ -366,6 +369,30 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_stream001_tests)
     add_test(NAME vcp_stream001_tests COMMAND vcp_stream001_tests)
     set_tests_properties(vcp_stream001_tests PROPERTIES TIMEOUT 60)
+endif()
+
+# NATIVE-001 admission/rollback contract. Synthetic memory only: no game.
+if(BUILD_TESTING)
+    add_executable(vcp_native001_tests tests/native001_tests.cpp)
+    target_link_libraries(vcp_native001_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_native001_tests)
+    add_test(NAME vcp_native001_tests COMMAND vcp_native001_tests)
+    set_tests_properties(vcp_native001_tests PROPERTIES TIMEOUT 60)
+endif()
+
+# VIGIL-001 precise frame pacing and AIM-001 vertical sensitivity.
+if(BUILD_TESTING)
+    add_executable(vcp_framepacing001_tests tests/framepacing001_tests.cpp)
+    target_link_libraries(vcp_framepacing001_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_framepacing001_tests)
+    add_test(NAME vcp_framepacing001_tests COMMAND vcp_framepacing001_tests)
+    set_tests_properties(vcp_framepacing001_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(vcp_aim001_tests tests/aim001_tests.cpp)
+    target_link_libraries(vcp_aim001_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_aim001_tests)
+    add_test(NAME vcp_aim001_tests COMMAND vcp_aim001_tests)
+    set_tests_properties(vcp_aim001_tests PROPERTIES TIMEOUT 60)
 endif()
 
 if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
