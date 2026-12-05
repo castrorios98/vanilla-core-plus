@@ -81,4 +81,40 @@ private:
     bool configured_{false};
 };
 
+// Exponential decay with the same frame-rate independence guarantee. The
+// upstream sketch of this behavior normalizes with `p^(ts / normalizer)`, which
+// is `p` per reference frame at 30 Hz. Applying `p^scale` per frame keeps the
+// decay per second identical at 30, 40 and 60 Hz instead of decaying faster at
+// higher frame rates.
+class ExponentialDecay {
+public:
+    // per_frame_at_reference is the fraction of speed kept per 30 Hz frame;
+    // strictly between 0 and 1 (the documented sketch uses 0.95).
+    bool configure(double per_frame_at_reference) noexcept;
+
+    // Restarts the simulation at a non-negative speed.
+    bool reset(double speed) noexcept;
+
+    // Advances one frame. The state is not modified when the time step is
+    // rejected, so a faulty sample cannot corrupt a valid simulation.
+    bool advance(double time_step) noexcept;
+
+    double speed() const noexcept { return speed_; }
+    double per_frame_at_reference() const noexcept { return per_frame_; }
+    double last_scale() const noexcept { return last_scale_; }
+    double elapsed_seconds() const noexcept { return elapsed_; }
+    double distance() const noexcept { return distance_; }
+    std::uint64_t frames() const noexcept { return frames_; }
+    bool configured() const noexcept { return configured_; }
+
+private:
+    double per_frame_{0.0};
+    double speed_{0.0};
+    double last_scale_{0.0};
+    double elapsed_{0.0};
+    double distance_{0.0};
+    std::uint64_t frames_{0};
+    bool configured_{false};
+};
+
 } // namespace vcp

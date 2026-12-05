@@ -78,4 +78,49 @@ bool LinearDeceleration::advance(double time_step) noexcept {
     return true;
 }
 
+bool ExponentialDecay::configure(double per_frame_at_reference) noexcept {
+    if (!std::isfinite(per_frame_at_reference) || per_frame_at_reference <= 0.0 ||
+        per_frame_at_reference >= 1.0) {
+        return false;
+    }
+    per_frame_ = per_frame_at_reference;
+    speed_ = 0.0;
+    last_scale_ = 0.0;
+    elapsed_ = 0.0;
+    distance_ = 0.0;
+    frames_ = 0;
+    configured_ = true;
+    return true;
+}
+
+bool ExponentialDecay::reset(double speed) noexcept {
+    if (!configured_ || !std::isfinite(speed) || speed < 0.0) {
+        return false;
+    }
+    speed_ = speed;
+    last_scale_ = 0.0;
+    elapsed_ = 0.0;
+    distance_ = 0.0;
+    frames_ = 0;
+    return true;
+}
+
+bool ExponentialDecay::advance(double time_step) noexcept {
+    if (!configured_ || !usableTimeStep(time_step)) {
+        return false;
+    }
+    const auto scale = time_step / kReferenceTimeStep;
+    const auto seconds = scale / kReferenceFrameRateHz;
+    // At the 30 Hz reference the correction is preserved bit for bit.
+    const auto factor = scale == 1.0 ? per_frame_ : std::pow(per_frame_, scale);
+
+    const auto before = speed_;
+    speed_ = before * factor;
+    distance_ += (before + speed_) * 0.5 * seconds;
+    elapsed_ += seconds;
+    last_scale_ = scale;
+    ++frames_;
+    return true;
+}
+
 } // namespace vcp

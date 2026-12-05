@@ -1,6 +1,8 @@
 # FPS-001 — corrección temporal independiente (Framerate Vigilante)
 
-**Estado:** CANDIDATO PORTABLE EJECUTADO. No es un hook, no está conectado al ASI, no se probó en GTA y no acredita ninguna firma binaria. Es la primera corrección independiente del objetivo principal de Core Plus (sustituir funcionalidad de mods externos), acotada a un solo comportamiento documentado.
+**Estado:** CANDIDATO PORTABLE EJECUTADO E INTEGRADO EN `vcp_core`. No es un hook, no está conectado al ASI, no se probó en GTA y no acredita ninguna firma binaria.
+
+**Actualización 2026-12-05:** se añadió el segundo comportamiento independiente (decaimiento exponencial) y la corrección pasó de compilarse solo para su prueba a formar parte de la biblioteca `vcp_core`. Sigue sin invocarse desde `asi_entry.cpp`. Es la primera corrección independiente del objetivo principal de Core Plus (sustituir funcionalidad de mods externos), acotada a un solo comportamiento documentado.
 
 ## 1. Fuente y licencia fijadas
 
@@ -42,14 +44,14 @@ Semántica derivada (no ejecutada en el juego): `ms_fTimeStep` vale `50/30` a 30
 | `tests/fps001_tests.cpp` | 11 suites deterministas; comprobaciones activas con `NDEBUG`. |
 | `tests/fps001/run_local.sh` | Compilación y ejecución Release y Debug. |
 | `tests/fps001/run_cmake.sh` | Configure, build del objetivo y CTest. |
-| `CMakeLists.txt` | Objetivo `vcp_fps001_tests` dentro de `BUILD_TESTING`. |
+| `CMakeLists.txt` | `src/frame_rate_correction.cpp` dentro de `vcp_core`; `vcp_fps001_tests` lo enlaza (una sola implementación). |
 
 Decisiones de diseño:
 
 - **Escala exacta en la referencia.** `makeFrameRateScale(50/30).scale == 1.0` se comprueba con igualdad exacta, no con tolerancia. A 30 FPS la corrección es un no-op bit a bit frente al cálculo sin corregir (S03, 54 combinaciones de velocidad, decremento y número de frames).
 - **Sin clamping silencioso.** Un paso de tiempo no finito, cero, negativo o fuera de la ventana 7.5–240 Hz se rechaza con estado `NotFinite`/`OutOfRange` y escala 0. Un `advance` rechazado no modifica velocidad, distancia, tiempo ni contador (S08).
 - **Integración explícita.** `distance` usa la media de velocidad antes/después por el intervalo real; `elapsed` acumula `scale/30` segundos. No se infiere tiempo de un contador de frames.
-- **Nada conectado.** El módulo no se enlaza en `vcp_core` ni en `VanillaCorePlus`, no incluye cabeceras del juego y no contiene direcciones, firmas ni `MakeInline`/`MakeJMP`.
+- **Nada activado.** El módulo se enlaza en `vcp_core`, pero `asi_entry.cpp` no lo llama, no incluye cabeceras del juego y no contiene direcciones, firmas ni `MakeInline`/`MakeJMP`. Enlazar una función que nadie invoca no cambia el comportamiento del juego.
 
 ## 4. Resultados reales de ejecución
 
@@ -118,6 +120,10 @@ La tabla reproduce el defecto documentado en el modelo (a 60 FPS el vehículo pi
 | S09 | `configure`/`reset` rechazan entradas no finitas o negativas. |
 | S10 | 10 000 frames monótonos, sin negativos y con parada en el frame exacto. |
 | S11 | 100 000 frames sin deriva frente al valor analítico. |
+| S12 | Decaimiento exponencial: a 30 FPS idéntico bit a bit a `v *= 0.95`. |
+| S13 | Exponencial independiente del framerate: 30/40/60 FPS, 3 s, mismo resultado. |
+| S14 | `configure`/`reset`/`advance` del exponencial rechazan entradas inválidas sin mutar el estado. |
+| S15 | Invariancia ante flujo de frames irregular (pasos desiguales) en ambos modelos. |
 
 Las comprobaciones no dependen de `assert`: la macro cuenta e informa siempre, y el binario verifica en ejecución (bajo `NDEBUG`) que una condición falsa se cuenta. Un fallo real se detectó así durante el desarrollo: la primera ejecución dio 3 fallos por oráculos incorrectos en S10/S11 (el reloj seguía avanzando tras la parada y faltaba el factor de 30 referencias/segundo), se corrigieron las expectativas y se repitió la suite completa.
 
@@ -132,10 +138,31 @@ Las comprobaciones no dependen de `assert`: la macro cuenta e informa siempre, y
 ## 6. Siguientes pasos
 
 1. Verificar en el ejecutable 1.0 US autorizado el valor y las unidades reales de `ms_fTimeStep`, y los cinco sitios de aplicación, antes de cualquier hook.
-2. Un segundo comportamiento con semántica distinta (por ejemplo, amortiguación exponencial `0.95^(ts/normalizer)`) para demostrar que el módulo no está sobreajustado a una fórmula lineal.
+2. ~~Un segundo comportamiento con semántica distinta~~ — **hecho:** `vcp::ExponentialDecay` con `0.95^(ts/normalizer)` y suites S12–S14.
 3. Compilación Win32 x86 Debug y Release del objetivo de pruebas (no del ASI) y comparación con MSVC.
 4. Solo tras las puertas 1–5 del protocolo: adaptador con hook acreditado, desactivado por defecto y con rollback.
 
-## 7. Restricciones respetadas
+## 7. Comprobación a 30, 40 y 60 FPS (evidencia nueva)
+
+Mismo escenario (velocidad 100, decremento 2.0 por frame de referencia), un segundo de tiempo de juego:
+
+| FPS | Lineal sin corregir | Lineal corregido | Exponencial corregido (`0.95`) | Parada incorrecta | Parada corregida |
+| --- | ---: | ---: | ---: | --- | --- |
+| 30 | 40.0 | **40.0 (bit a bit)** | **0.95^30 · 100 = 21.46** | 1.667 s | 1.667 s |
+| 40 | 20.0 | 40.0 (±1e-9) | 0.95^30 · 100 (±1e-9) | 1.667 s | 1.667 s ± 1 frame |
+| 60 | 0.0 (paró) | 40.0 (±1e-9) | 0.95^30 · 100 (±1e-9) | 1.667 s | 1.667 s ± 1 frame |
+
+Los dos modelos conservan la referencia de 30 FPS: a 40 y 60 FPS la suma de decrementos del mismo segundo coincide con la del frame de 30 Hz. El exponencial además demuestra que la corrección no depende de una única fórmula.
+
+### Ejecución tras la integración
+
+```text
+build release (-O2 -DNDEBUG): EXIT=0   FPS-001: ok - 52107 checks, 0 failed
+build debug   (-O0):          EXIT=0   FPS-001: ok - 52107 checks, 0 failed
+```
+
+La integración en `vcp_core` se valida con CMake/CTest en WSL (ver sección 8). Si la compilación de `vcp_core` fallara con `/W4 /WX` de MSVC, el candidato no estaría integrado; aquí solo se verificó GCC 13.3 con `-Wall -Wextra -Wpedantic -Werror`.
+
+## 8. Restricciones respetadas
 
 Sin Codex, sin GitHub Actions, sin merge a `main`, sin instalación ni ejecución de GTA, sin hooks y sin cambiar el alcance. El commit usa `[skip ci]`.

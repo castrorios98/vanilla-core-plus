@@ -30,6 +30,7 @@ endfunction()
 add_library(vcp_core STATIC
     src/config.cpp
     src/executable_identity.cpp
+    src/frame_rate_correction.cpp
     src/frame_time_window.cpp
     src/log_buffer.cpp
     src/patch_registry.cpp
@@ -286,10 +287,11 @@ if(BUILD_TESTING)
 endif()
 
 # FPS-001 frame-rate correction. Portable math only: no hook, no game memory,
-# and nothing in this target is called by the ASI entry point.
+# and nothing in this target is called by the ASI entry point. The correction is
+# part of vcp_core so a future authorized adapter links one implementation.
 if(BUILD_TESTING)
-    add_executable(vcp_fps001_tests tests/fps001_tests.cpp src/frame_rate_correction.cpp)
-    target_include_directories(vcp_fps001_tests PRIVATE include)
+    add_executable(vcp_fps001_tests tests/fps001_tests.cpp)
+    target_link_libraries(vcp_fps001_tests PRIVATE vcp_core)
     vcp_enable_warnings(vcp_fps001_tests)
     add_test(NAME vcp_fps001_tests COMMAND vcp_fps001_tests)
     set_tests_properties(vcp_fps001_tests PROPERTIES TIMEOUT 60)

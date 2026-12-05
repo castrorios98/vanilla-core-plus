@@ -341,6 +341,102 @@ void suiteS11LongRunAccumulation() {
     closeTo(run.elapsed, seconds, 1e-6, __LINE__);
 }
 
+void suiteS12ExponentialReferencePreserved() {
+    constexpr double kBase = 0.95;
+    constexpr double kStart = 120.0;
+    vcp::ExponentialDecay model;
+    VCP_CK(model.configure(kBase));
+    VCP_CK(model.reset(kStart));
+
+    double vanilla = kStart;
+    for (int i = 0; i < 90; ++i) {
+        VCP_CK(model.advance(kTs30));
+        vanilla *= kBase;
+        // At 30 Hz the exponent is exactly 1.0 and no pow() is used.
+        VCP_CK(model.speed() == vanilla);
+    }
+    closeTo(model.elapsed_seconds(), 3.0, 1e-12, __LINE__);
+}
+
+void suiteS13ExponentialFramerateIndependent() {
+    constexpr double kBase = 0.95;
+    constexpr double kStart = 100.0;
+    const double expected = kStart * std::pow(kBase, 90.0); // 3 s at 30 Hz
+
+    struct Run {
+        double time_step;
+        std::uint64_t frames;
+    };
+    const Run runs[] = {{kTs30, 30}, {kTs40, 40}, {kTs60, 60}};
+    for (const auto& run : runs) {
+        vcp::ExponentialDecay model;
+        VCP_CK(model.configure(kBase));
+        VCP_CK(model.reset(kStart));
+        for (std::uint64_t i = 0; i < run.frames * 3; ++i) {
+            VCP_CK(model.advance(run.time_step));
+        }
+        closeTo(model.elapsed_seconds(), 3.0, 1e-9, __LINE__);
+        closeTo(model.speed(), expected, 1e-9, __LINE__);
+    }
+}
+
+void suiteS14ExponentialRejects() {
+    vcp::ExponentialDecay model;
+    VCP_CK(!model.configure(std::numeric_limits<double>::quiet_NaN()));
+    VCP_CK(!model.configure(std::numeric_limits<double>::infinity()));
+    VCP_CK(!model.configure(0.0));
+    VCP_CK(!model.configure(1.0));
+    VCP_CK(!model.configure(-0.5));
+    VCP_CK(!model.configure(1.5));
+    VCP_CK(!model.advance(kTs30));
+
+    VCP_CK(model.configure(0.95));
+    VCP_CK(!model.reset(-1.0));
+    VCP_CK(!model.reset(std::numeric_limits<double>::quiet_NaN()));
+    VCP_CK(model.reset(10.0));
+    VCP_CK(model.advance(kTs30));
+
+    const double speed = model.speed();
+    const double elapsed = model.elapsed_seconds();
+    const double distance = model.distance();
+    const std::uint64_t frames = model.frames();
+    VCP_CK(!model.advance(std::numeric_limits<double>::quiet_NaN()));
+    VCP_CK(!model.advance(0.0));
+    VCP_CK(!model.advance(-kTs60));
+    VCP_CK(model.speed() == speed);
+    VCP_CK(model.elapsed_seconds() == elapsed);
+    VCP_CK(model.distance() == distance);
+    VCP_CK(model.frames() == frames);
+}
+
+void suiteS15JitterInvariance() {
+    // A real frame stream is irregular. Splitting one second into uneven steps
+    // must not change the outcome of either behavior.
+    const double factors[] = {0.8, 1.2, 0.9, 1.1, 1.0, 1.0}; // mean 1.0
+    vcp::LinearDeceleration linear;
+    VCP_CK(linear.configure(2.0));
+    VCP_CK(linear.reset(100.0));
+    for (int i = 0; i < 60; ++i) {
+        const double seconds = (1.0 / 60.0) * factors[i % 6];
+        VCP_CK(linear.advance(seconds * vcp::kReferenceFrameRateHz *
+                              vcp::kReferenceTimeStep));
+    }
+    closeTo(linear.elapsed_seconds(), 1.0, 1e-12, __LINE__);
+    closeTo(linear.speed(), 40.0, 1e-9, __LINE__);
+
+    vcp::ExponentialDecay exponential;
+    VCP_CK(exponential.configure(0.95));
+    VCP_CK(exponential.reset(100.0));
+    for (int i = 0; i < 1000; ++i) {
+        VCP_CK(exponential.advance(kTs30 * factors[i % 6]));
+    }
+    // Each step has scale 0.8..1.2 seconds-of-30Hz-frames, so every frame is
+    // one 30 Hz reference frame on average: 1000 frames = 1000/30 s and
+    // 1000 factors of 0.95.
+    closeTo(exponential.elapsed_seconds(), 1000.0 / 30.0, 1e-9, __LINE__);
+    closeTo(exponential.speed(), 100.0 * std::pow(0.95, 1000.0), 1e-9, __LINE__);
+}
+
 } // namespace
 
 int main() {
@@ -373,6 +469,12 @@ int main() {
     std::cout << "long-run stability\n";
     suiteS10MonotonicAndClamped();
     suiteS11LongRunAccumulation();
+
+    std::cout << "second behavior and irregular frame streams\n";
+    suiteS12ExponentialReferencePreserved();
+    suiteS13ExponentialFramerateIndependent();
+    suiteS14ExponentialRejects();
+    suiteS15JitterInvariance();
 
     std::cout << '\n';
     if (g_failures != 0) {
