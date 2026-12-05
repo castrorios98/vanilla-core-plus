@@ -38,6 +38,7 @@ add_library(vcp_core STATIC
     src/tick_broker.cpp
     src/pe_image.cpp
     src/sha256.cpp
+    src/streaming_budget.cpp
 )
 target_include_directories(vcp_core PUBLIC include)
 
@@ -306,6 +307,15 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_fix001_tests)
     add_test(NAME vcp_fix001_tests COMMAND vcp_fix001_tests)
     set_tests_properties(vcp_fix001_tests PROPERTIES TIMEOUT 60)
+endif()
+
+# MEM-001 streaming budget. Pure arithmetic: no allocation and no game memory.
+if(BUILD_TESTING)
+    add_executable(vcp_mem001_tests tests/mem001_tests.cpp)
+    target_link_libraries(vcp_mem001_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_mem001_tests)
+    add_test(NAME vcp_mem001_tests COMMAND vcp_mem001_tests)
+    set_tests_properties(vcp_mem001_tests PROPERTIES TIMEOUT 60)
 endif()
 
 if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
