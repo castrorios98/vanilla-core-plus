@@ -1,6 +1,9 @@
 #include "vcp/config.hpp"
 
 #include <charconv>
+#include <cmath>
+
+#include "vcp/capacity_limit.hpp"
 
 namespace vcp {
 namespace {
@@ -47,6 +50,33 @@ bool parseMode(std::string_view value, ModuleMode& mode) noexcept {
     return false;
 }
 
+bool parseUnsigned(std::string_view value, std::uint64_t minimum,
+                   std::uint64_t maximum, std::uint64_t& out) noexcept {
+    std::uint64_t parsed = 0;
+    const auto conversion =
+        std::from_chars(value.data(), value.data() + value.size(), parsed);
+    if (conversion.ec != std::errc{} ||
+        conversion.ptr != value.data() + value.size() || parsed < minimum ||
+        parsed > maximum) {
+        return false;
+    }
+    out = parsed;
+    return true;
+}
+
+bool parseFloating(std::string_view value, double& out) noexcept {
+    double parsed = 0.0;
+    const auto conversion =
+        std::from_chars(value.data(), value.data() + value.size(), parsed);
+    if (conversion.ec != std::errc{} ||
+        conversion.ptr != value.data() + value.size() ||
+        !std::isfinite(parsed)) {
+        return false;
+    }
+    out = parsed;
+    return true;
+}
+
 ConfigError setModule(Config& config, std::string_view key, std::string_view value,
                       std::array<bool, static_cast<std::size_t>(ModuleId::Count)>& seen) noexcept {
     ModuleId id{};
@@ -60,6 +90,8 @@ ConfigError setModule(Config& config, std::string_view key, std::string_view val
         id = ModuleId::Limits;
     } else if (key == "FramePacing") {
         id = ModuleId::FramePacing;
+    } else if (key == "GameTimer") {
+        id = ModuleId::GameTimer;
     } else {
         return ConfigError::UnknownKey;
     }
@@ -94,6 +126,9 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
         Core,
         Modules,
         Diagnostics,
+        FrameRate,
+        Streaming,
+        Limits,
     };
 
     if (text.substr(0, kUtf8Bom.size()) == kUtf8Bom) {
@@ -104,6 +139,17 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
     std::array<bool, static_cast<std::size_t>(ModuleId::Count)> moduleKeysSeen{};
     bool frameTimeWindowSeen = false;
     bool schemaVersionSeen = false;
+
+    bool referenceFpsSeen = false;
+    bool decelerationSeen = false;
+    bool modelSeen = false;
+    bool streamingKeysSeen[5]{};
+    std::size_t streamingLine = 0;
+
+    bool limitKeysSeen[4]{};
+    bool limitsSectionUsed = false;
+    std::size_t limitsLine = 0;
+
     std::size_t lineNumber = 0;
 
     while (!text.empty()) {
@@ -141,6 +187,12 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
                 section = Section::Modules;
             } else if (name == "Diagnostics") {
                 section = Section::Diagnostics;
+            } else if (name == "FrameRate") {
+                section = Section::FrameRate;
+            } else if (name == "Streaming") {
+                section = Section::Streaming;
+            } else if (name == "Limits") {
+                section = Section::Limits;
             } else {
                 result.error = ConfigError::InvalidSection;
                 result.line = lineNumber;
@@ -185,6 +237,161 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
             }
         } else if (section == Section::Modules) {
             error = setModule(staged, key, value, moduleKeysSeen);
+        } else if (section == Section::FrameRate) {
+            if (key == "ReferenceFps") {
+                if (referenceFpsSeen) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    referenceFpsSeen = true;
+                    double parsed = 0.0;
+                    if (!parseFloating(value, parsed) || parsed != 30.0) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.frame_rate.reference_fps = parsed;
+                    }
+                }
+            } else if (key == "PerFrameDeceleration") {
+                if (decelerationSeen) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    decelerationSeen = true;
+                    double parsed = 0.0;
+                    if (!parseFloating(value, parsed) || parsed < 0.01 || parsed > 10.0) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.frame_rate.per_frame_deceleration = parsed;
+                    }
+                }
+            } else if (key == "Model") {
+                if (modelSeen) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    modelSeen = true;
+                    if (value == "linear") {
+                        staged.frame_rate.exponential = false;
+                    } else if (value == "exponential") {
+                        staged.frame_rate.exponential = true;
+                    } else {
+                        error = ConfigError::InvalidValue;
+                    }
+                }
+            } else {
+                error = ConfigError::UnknownKey;
+            }
+        } else if (section == Section::Streaming) {
+            streamingLine = lineNumber;
+            std::uint64_t parsed = 0;
+            if (key == "InstalledRamMiB") {
+                if (streamingKeysSeen[0]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    streamingKeysSeen[0] = true;
+                    if (!parseUnsigned(value, 512, 16384, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.streaming.installed_ram_mib = parsed;
+                    }
+                }
+            } else if (key == "ReservedMiB") {
+                if (streamingKeysSeen[1]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    streamingKeysSeen[1] = true;
+                    if (!parseUnsigned(value, 0, 16384, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.streaming.reserved_mib = parsed;
+                    }
+                }
+            } else if (key == "AddressSpaceMiB") {
+                if (streamingKeysSeen[2]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    streamingKeysSeen[2] = true;
+                    if (!parseUnsigned(value, 1024, 3072, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.streaming.address_space_mib = parsed;
+                    }
+                }
+            } else if (key == "StreamingSharePercent") {
+                if (streamingKeysSeen[3]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    streamingKeysSeen[3] = true;
+                    if (!parseUnsigned(value, 1, 100, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.streaming.streaming_share_percent =
+                            static_cast<std::uint32_t>(parsed);
+                    }
+                }
+            } else if (key == "MinimumStreamingMiB") {
+                if (streamingKeysSeen[4]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    streamingKeysSeen[4] = true;
+                    if (!parseUnsigned(value, 0, 2048, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.streaming.minimum_streaming_mib = parsed;
+                    }
+                }
+            } else {
+                error = ConfigError::UnknownKey;
+            }
+        } else if (section == Section::Limits) {
+            limitsSectionUsed = true;
+            limitsLine = lineNumber;
+            std::uint64_t parsed = 0;
+            if (key == "OriginalCapacity") {
+                if (limitKeysSeen[0]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    limitKeysSeen[0] = true;
+                    if (!parseUnsigned(value, 1, 10000000, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.limits.original_capacity = parsed;
+                    }
+                }
+            } else if (key == "RequestedCapacity") {
+                if (limitKeysSeen[1]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    limitKeysSeen[1] = true;
+                    if (!parseUnsigned(value, 1, 10000000, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.limits.requested_capacity = parsed;
+                    }
+                }
+            } else if (key == "ElementSizeBytes") {
+                if (limitKeysSeen[2]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    limitKeysSeen[2] = true;
+                    if (!parseUnsigned(value, 1, 4096, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.limits.element_size_bytes =
+                            static_cast<std::uint32_t>(parsed);
+                    }
+                }
+            } else if (key == "AvailableBytes") {
+                if (limitKeysSeen[3]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    limitKeysSeen[3] = true;
+                    if (!parseUnsigned(value, 0, std::uint64_t{1} << 40, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.limits.available_bytes = parsed;
+                    }
+                }
+            } else {
+                error = ConfigError::UnknownKey;
+            }
         } else if (key != "FrameTimeWindow") {
             error = ConfigError::UnknownKey;
         } else if (frameTimeWindowSeen) {
@@ -214,6 +421,25 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
         result.error = ConfigError::MissingSchemaVersion;
         return result;
     }
+
+    // A section is validated as a whole against the module that consumes it, so
+    // the INI cannot describe settings the runtime would refuse.
+    if (const auto budget = planStreamingBudget(staged.streaming); !budget.ok()) {
+        result.error = ConfigError::InvalidValue;
+        result.line = streamingLine;
+        return result;
+    }
+    if (limitsSectionUsed) {
+        CapacityLimit limit;
+        if (!limit.configure(staged.limits.original_capacity,
+                             staged.limits.element_size_bytes) ||
+            staged.limits.requested_capacity < staged.limits.original_capacity) {
+            result.error = ConfigError::InvalidValue;
+            result.line = limitsLine;
+            return result;
+        }
+    }
+
     result.config = staged;
     return result;
 }

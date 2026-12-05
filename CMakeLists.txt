@@ -36,6 +36,7 @@ add_library(vcp_core STATIC
     src/game_timer.cpp
     src/frame_time_window.cpp
     src/log_buffer.cpp
+    src/module_adapters.cpp
     src/patch_registry.cpp
     src/tick_broker.cpp
     src/pe_image.cpp
@@ -346,6 +347,15 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_render002_tests)
     add_test(NAME vcp_render002_tests COMMAND vcp_render002_tests)
     set_tests_properties(vcp_render002_tests PROPERTIES TIMEOUT 60)
+endif()
+
+# CORE-028 adapter gating and INI integration. No hooks, no native calls.
+if(BUILD_TESTING)
+    add_executable(vcp_adapter_tests tests/adapter_tests.cpp)
+    target_link_libraries(vcp_adapter_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_adapter_tests)
+    add_test(NAME vcp_adapter_tests COMMAND vcp_adapter_tests)
+    set_tests_properties(vcp_adapter_tests PROPERTIES TIMEOUT 60)
 endif()
 
 if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)

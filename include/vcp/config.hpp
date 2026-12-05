@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <string_view>
 
+#include "vcp/streaming_budget.hpp"
+
 namespace vcp {
 
 enum class ModuleMode {
@@ -19,7 +21,27 @@ enum class ModuleId : std::size_t {
     Streaming,
     Limits,
     FramePacing,
+    GameTimer,
     Count,
+};
+
+// Settings consumed by the portable modules; activation stays in [Modules].
+struct FrameRateSettings {
+    // The project reference is 30 Hz and the correction is normalized to it, so
+    // another value is rejected instead of silently changing the baseline.
+    double reference_fps{30.0};
+    // Vanilla decrement per reference frame (the documented `0.9f`-style value).
+    double per_frame_deceleration{0.9};
+    bool exponential{false};
+};
+
+struct LimitSettings {
+    // The original capacity must come from an accredited profile; the requested
+    // capacity is what the adapter would expand to once that profile exists.
+    std::uint64_t original_capacity{0};
+    std::uint64_t requested_capacity{0};
+    std::uint32_t element_size_bytes{0};
+    std::uint64_t available_bytes{0};
 };
 
 struct Config {
@@ -29,8 +51,12 @@ struct Config {
         ModuleMode::Disabled,
         ModuleMode::Disabled,
         ModuleMode::Disabled,
+        ModuleMode::Disabled,
     };
     std::size_t frame_time_window{300};
+    FrameRateSettings frame_rate{};
+    StreamingBudgetConfig streaming{};
+    LimitSettings limits{};
 
     ModuleMode mode(ModuleId module) const noexcept;
 };

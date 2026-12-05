@@ -1,4 +1,6 @@
-; The foundation has no gameplay hooks. Active modes are parsed but not acted on.
+; The foundation has no gameplay hooks. Active modes are parsed but only the
+; portable adapters compute; no native patch is installed without an accredited
+; signature profile.
 [Core]
 SchemaVersion = 1 ; Reject unknown versions rather than guessing defaults.
 
@@ -8,6 +10,28 @@ Visibility = disabled
 Streaming = disabled
 Limits = disabled
 FramePacing = disabled
+GameTimer = disabled
 
 [Diagnostics]
 FrameTimeWindow = 1200
+
+[FrameRate]
+; 30 is the project reference; the correction is normalized to it.
+ReferenceFps = 30
+PerFrameDeceleration = 0.9
+Model = linear ; linear | exponential
+
+[Streaming]
+; Values in MiB. Validated by the streaming budget before use.
+InstalledRamMiB = 2048
+ReservedMiB = 768
+AddressSpaceMiB = 2048 ; 3072 with LargeAddress
+StreamingSharePercent = 60
+MinimumStreamingMiB = 96
+
+[Limits]
+; Capacities must come from an accredited profile; keep equal until then.
+OriginalCapacity = 50000
+RequestedCapacity = 50000
+ElementSizeBytes = 16
+AvailableBytes = 0
