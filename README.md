@@ -29,7 +29,7 @@ Preserve original visual identity and gameplay through a lightweight, modular, c
 GTA SA 1.0 US, Windows x86, 1920x1080 at 30 FPS, modest GPU and HDD storage. Performance claims require measured evidence.
 
 ## Status
-The initial C++17 foundation and Windows x86 CI are in place. The ASI entry point is intentionally inert: it performs no game initialization, reads no process memory, and installs no hooks or patches. Core utilities have portable unit tests. No executable fingerprint has been approved, so no game build is currently admitted; compatibility and performance claims remain unvalidated.
+The C++17 foundation is in place; the Windows x86 build has not been compiled on this host (no MSVC or 32-bit toolchain), so CI status for that target is unverified. The ASI entry point is intentionally inert: it performs no game initialization, reads no process memory, and installs no hooks or patches. Core utilities have portable unit tests. No executable fingerprint has been approved, so no game build is currently admitted; compatibility and performance claims remain unvalidated.
 
 ## Build and tests
 
@@ -61,6 +61,11 @@ These candidates compile into `vcp_core` and pass their suites, but **none is ho
 - [LIMIT-001](docs/LIMIT-001-CAPACITY-LIMIT.md) — reversible capacity-expansion mechanism.
 - [RENDER-001](docs/RENDER-001-DISTANT-LIGHTS.md) — distant-light visibility, fade and LOD selector.
 - [RENDER-002](docs/RENDER-002-RENDERWARE-STATE.md) — alpha-test state scope with exact RenderWare restore.
+- [STREAM-001](docs/STREAM-001-STREAMING-SCHEDULER.md) — bounded streaming preload queue, per-frame caps and pressure eviction.
+- [NATIVE-001](docs/NATIVE-001-NATIVE-BINDING.md) — admission, byte verification, ownership and rollback contract for one native site.
+- [VIGIL-001](docs/VIGIL-001-PRECISE-FRAME-PACING.md) — precise 30 Hz pacing with learned wait overshoot.
+- [AIM-001](docs/AIM-001-VERTICAL-SENSITIVITY.md) — aspect-aware vertical mouse sensitivity.
 - [CORE-028](docs/INTEGRATION-CORE-028.md) — INI settings and gated adapters for the four modules above.
+- [CORE-029](docs/INTEGRATION-CORE-029.md) — streaming, native binding and the two new corrections, with the conflict review.
 
 No executable fingerprint is approved, no adapter installs a hook, and no candidate is called from `asi_entry.cpp`.
