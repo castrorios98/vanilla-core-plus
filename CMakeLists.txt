@@ -34,6 +34,7 @@ add_library(vcp_core STATIC
     src/executable_identity.cpp
     src/frame_rate_correction.cpp
     src/game_timer.cpp
+    src/timecycle_illumination.cpp
     src/frame_time_window.cpp
     src/log_buffer.cpp
     src/aim_sensitivity.cpp
@@ -315,6 +316,16 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_fix001_tests)
     add_test(NAME vcp_fix001_tests COMMAND vcp_fix001_tests)
     set_tests_properties(vcp_fix001_tests PROPERTIES TIMEOUT 60)
+endif()
+
+# FIX-002 timecycle illumination default (absent column resolves to 1.0).
+# Portable only: no hook, no game memory, and the ASI entry point never calls it.
+if(BUILD_TESTING)
+    add_executable(vcp_fix002_tests tests/fix002_tests.cpp)
+    target_link_libraries(vcp_fix002_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_fix002_tests)
+    add_test(NAME vcp_fix002_tests COMMAND vcp_fix002_tests)
+    set_tests_properties(vcp_fix002_tests PROPERTIES TIMEOUT 60)
 endif()
 
 # MEM-001 streaming budget. Pure arithmetic: no allocation and no game memory.
