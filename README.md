@@ -59,5 +59,8 @@ These candidates compile into `vcp_core` and pass their suites, but **none is ho
 - [FIX-001](docs/FIX-001-SILENTPATCH-TIMER.md) — game clock that does not freeze above 1000 FPS.
 - [MEM-001](docs/MEM-001-STREAMING-BUDGET.md) — validated streaming memory budget.
 - [LIMIT-001](docs/LIMIT-001-CAPACITY-LIMIT.md) — reversible capacity-expansion mechanism.
+- [RENDER-001](docs/RENDER-001-DISTANT-LIGHTS.md) — distant-light visibility, fade and LOD selector.
+- [RENDER-002](docs/RENDER-002-RENDERWARE-STATE.md) — alpha-test state scope with exact RenderWare restore.
+- [CORE-028](docs/INTEGRATION-CORE-028.md) — INI settings and gated adapters for the four modules above.
 
-No executable fingerprint is approved and no candidate is called from `asi_entry.cpp`.
+No executable fingerprint is approved, no adapter installs a hook, and no candidate is called from `asi_entry.cpp`.
