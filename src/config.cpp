@@ -143,7 +143,7 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
     bool referenceFpsSeen = false;
     bool decelerationSeen = false;
     bool modelSeen = false;
-    bool streamingKeysSeen[5]{};
+    bool streamingKeysSeen[8]{};
     std::size_t streamingLine = 0;
 
     bool limitKeysSeen[4]{};
@@ -337,6 +337,42 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
                         staged.streaming.minimum_streaming_mib = parsed;
                     }
                 }
+            } else if (key == "RequestsPerFrame") {
+                if (streamingKeysSeen[5]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    streamingKeysSeen[5] = true;
+                    if (!parseUnsigned(value, 1, 32, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.stream_scheduler.requests_per_frame =
+                            static_cast<std::uint16_t>(parsed);
+                    }
+                }
+            } else if (key == "FrameBudgetMicros") {
+                if (streamingKeysSeen[6]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    streamingKeysSeen[6] = true;
+                    if (!parseUnsigned(value, 100, 20000, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.stream_scheduler.frame_budget_us =
+                            static_cast<std::uint32_t>(parsed);
+                    }
+                }
+            } else if (key == "EvictBelowPercent") {
+                if (streamingKeysSeen[7]) {
+                    error = ConfigError::DuplicateKey;
+                } else {
+                    streamingKeysSeen[7] = true;
+                    if (!parseUnsigned(value, 50, 95, parsed)) {
+                        error = ConfigError::InvalidValue;
+                    } else {
+                        staged.stream_scheduler.evict_below_percent =
+                            static_cast<std::uint8_t>(parsed);
+                    }
+                }
             } else {
                 error = ConfigError::UnknownKey;
             }
@@ -425,6 +461,12 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
     // A section is validated as a whole against the module that consumes it, so
     // the INI cannot describe settings the runtime would refuse.
     if (const auto budget = planStreamingBudget(staged.streaming); !budget.ok()) {
+        result.error = ConfigError::InvalidValue;
+        result.line = streamingLine;
+        return result;
+    }
+    if (StreamingScheduler scheduler;
+        !scheduler.configure(staged.stream_scheduler)) {
         result.error = ConfigError::InvalidValue;
         result.line = streamingLine;
         return result;

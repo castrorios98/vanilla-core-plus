@@ -28,6 +28,10 @@ ReservedMiB = 768
 AddressSpaceMiB = 2048 ; 3072 with LargeAddress
 StreamingSharePercent = 60
 MinimumStreamingMiB = 96
+; Bounded per-frame work: smaller bursts keep HDD frame time stable.
+RequestsPerFrame = 4
+FrameBudgetMicros = 2000
+EvictBelowPercent = 75
 
 [Limits]
 ; Capacities must come from an accredited profile; keep equal until then.

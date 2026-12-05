@@ -43,6 +43,7 @@ add_library(vcp_core STATIC
     src/render_state_scope.cpp
     src/sha256.cpp
     src/streaming_budget.cpp
+    src/streaming_scheduler.cpp
 )
 target_include_directories(vcp_core PUBLIC include)
 
@@ -356,6 +357,15 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_adapter_tests)
     add_test(NAME vcp_adapter_tests COMMAND vcp_adapter_tests)
     set_tests_properties(vcp_adapter_tests PROPERTIES TIMEOUT 60)
+endif()
+
+# STREAM-001 bounded streaming scheduler. No disk, no game memory, no hook.
+if(BUILD_TESTING)
+    add_executable(vcp_stream001_tests tests/streaming001_tests.cpp)
+    target_link_libraries(vcp_stream001_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_stream001_tests)
+    add_test(NAME vcp_stream001_tests COMMAND vcp_stream001_tests)
+    set_tests_properties(vcp_stream001_tests PROPERTIES TIMEOUT 60)
 endif()
 
 if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)

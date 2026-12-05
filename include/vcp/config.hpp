@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "vcp/streaming_budget.hpp"
+#include "vcp/streaming_scheduler.hpp"
 
 namespace vcp {
 
@@ -56,6 +57,7 @@ struct Config {
     std::size_t frame_time_window{300};
     FrameRateSettings frame_rate{};
     StreamingBudgetConfig streaming{};
+    StreamingSchedulerConfig stream_scheduler{};
     LimitSettings limits{};
 
     ModuleMode mode(ModuleId module) const noexcept;
