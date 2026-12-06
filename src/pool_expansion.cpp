@@ -300,9 +300,7 @@ PoolExpansionResult PoolExpansion::execute(const PoolExpansionRequest& request,
                 result.patches_applied = i;
                 if (!rolled) {
                     // Quarantine: never free storage, never commit registration.
-                    has_registration_ = false; // cannot safely roll back after partial unknown state
-                    has_storage_ = false;      // retained, not owned/freed
-                    releaseLease(cb);
+                    // Retain resources and reader exclusion on uncertain state.
                     state_ = PoolExpansionState::Quarantined;
                     result.status = PoolExpandStatus::RollbackFailedQuarantined;
                     result.state = state_;
@@ -329,9 +327,7 @@ PoolExpansionResult PoolExpansion::execute(const PoolExpansionRequest& request,
                 result.journal = journal;
                 result.patches_applied = i + 1;
                 if (!rolled) {
-                    has_registration_ = false;
-                    has_storage_ = false;
-                    releaseLease(cb);
+                    // Retain resources and reader exclusion on uncertain state.
                     state_ = PoolExpansionState::Quarantined;
                     result.status = PoolExpandStatus::RollbackFailedQuarantined;
                     result.state = state_;
@@ -361,9 +357,7 @@ PoolExpansionResult PoolExpansion::execute(const PoolExpansionRequest& request,
         if (!commit_ok) {
             if (commit_threw) {
                 // Commit callback threw: publication state unknown. Quarantine.
-                has_registration_ = false;
-                has_storage_ = false;
-                releaseLease(cb);
+                // Retain resources and reader exclusion on uncertain state.
                 state_ = PoolExpansionState::Quarantined;
                 result.status = PoolExpandStatus::RollbackFailedQuarantined;
                 result.state = state_;
@@ -375,9 +369,7 @@ PoolExpansionResult PoolExpansion::execute(const PoolExpansionRequest& request,
             const bool rolled = rollbackWrites(cb, journal);
             result.patches_applied = journal.size();
             if (!rolled) {
-                has_registration_ = false;
-                has_storage_ = false;
-                releaseLease(cb);
+                // Retain resources and reader exclusion on uncertain state.
                 state_ = PoolExpansionState::Quarantined;
                 result.status = PoolExpandStatus::RollbackFailedQuarantined;
                 result.state = state_;
@@ -418,9 +410,7 @@ PoolExpansionResult PoolExpansion::execute(const PoolExpansionRequest& request,
             const bool rolled = rollbackWrites(cb, journal);
             result.journal = journal;
             if (!rolled) {
-                has_registration_ = false;
-                has_storage_ = false;
-                releaseLease(cb);
+                // Retain resources and reader exclusion on uncertain state.
                 state_ = PoolExpansionState::Quarantined;
                 result.status = PoolExpandStatus::RollbackFailedQuarantined;
                 result.state = state_;
@@ -431,9 +421,7 @@ PoolExpansionResult PoolExpansion::execute(const PoolExpansionRequest& request,
         // No writes committed to live state (or rolled back). Keep storage quarantined if uncertain.
         const bool keep_storage = has_storage_ && (state_ >= PoolExpansionState::PreRegistered);
         if (keep_storage) {
-            has_registration_ = false;
-            has_storage_ = false;
-            releaseLease(cb);
+            // Retain resources and reader exclusion on uncertain state.
             state_ = PoolExpansionState::Quarantined;
             result.status = PoolExpandStatus::RollbackFailedQuarantined;
             result.state = state_;
