@@ -30,6 +30,7 @@ endfunction()
 add_library(vcp_core STATIC
     src/capacity_limit.cpp
     src/pool_expansion.cpp
+    src/ptr_node_double_pool.cpp
     src/config.cpp
     src/distant_lights.cpp
     src/executable_identity.cpp
@@ -338,6 +339,11 @@ if(BUILD_TESTING)
     target_link_libraries(vcp_pool_expansion_tests PRIVATE vcp_core)
     vcp_enable_warnings(vcp_pool_expansion_tests)
     add_test(NAME vcp_pool_expansion_tests COMMAND vcp_pool_expansion_tests)
+
+    add_executable(vcp_ptr_node_double_pool_tests tests/ptr_node_double_pool_tests.cpp)
+    target_link_libraries(vcp_ptr_node_double_pool_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_ptr_node_double_pool_tests)
+    add_test(NAME vcp_ptr_node_double_pool_tests COMMAND vcp_ptr_node_double_pool_tests)
     set_tests_properties(vcp_limit001_tests PROPERTIES TIMEOUT 60)
 endif()
 

@@ -104,34 +104,54 @@ bool PoolExpansion::acquireLease(const PoolExpansionCallbacks& cb) {
 
 void PoolExpansion::releaseLease(const PoolExpansionCallbacks& cb) noexcept {
     if (!has_lease_) return;
-    cb.release_reader_exclusion(pool_id_, lease_token_, cb.ctx);
-    has_lease_ = false;
-    lease_token_ = 0;
+    try {
+        cb.release_reader_exclusion(pool_id_, lease_token_, cb.ctx);
+        has_lease_ = false;
+        lease_token_ = 0;
+    } catch (...) {
+        // Cannot safely release; keep token marked as held and quarantine by caller.
+        // Leave has_lease_ true so destructor/caller knows it was not cleanly released.
+    }
 }
 
 bool PoolExpansion::rollbackWrites(const PoolExpansionCallbacks& cb,
                                    const std::vector<PoolPatchJournalEntry>& journal) noexcept {
     // Restore in reverse order. Verify after each write.
-    for (std::size_t i = journal.size(); i > 0; --i) {
-        const auto& e = journal[i - 1];
-        if (!e.written_ok) continue;
-        if (!cb.write_bytes(e.address, e.original.data(), e.original.size(), cb.ctx)) return false;
-        std::vector<std::uint8_t> verify(e.original.size(), 0);
-        if (!cb.read_bytes(e.address, verify.data(), verify.size(), cb.ctx)) return false;
-        if (verify != e.original) return false;
+    try {
+        for (std::size_t i = journal.size(); i > 0; --i) {
+            const auto& e = journal[i - 1];
+            if (!e.written_ok) continue;
+            if (!cb.write_bytes(e.address, e.original.data(), e.original.size(), cb.ctx)) return false;
+            std::vector<std::uint8_t> verify(e.original.size(), 0);
+            if (!cb.read_bytes(e.address, verify.data(), verify.size(), cb.ctx)) return false;
+            if (verify != e.original) return false;
+        }
+        return true;
+    } catch (...) {
+        return false;
     }
-    return true;
 }
 
 void PoolExpansion::cleanupAfterFailure(const PoolExpansionCallbacks& cb,
                                         bool keep_storage_quarantined) noexcept {
     if (has_registration_) {
-        cb.rollback_registration(pool_id_, reg_token_, cb.ctx);
+        try {
+            cb.rollback_registration(pool_id_, reg_token_, cb.ctx);
+        } catch (...) {
+            // Best effort: keep registration marked; caller should quarantine.
+        }
         has_registration_ = false;
         reg_token_ = 0;
     }
     if (has_storage_ && !keep_storage_quarantined) {
-        cb.free_storage(storage_handle_, cb.ctx);
+        try {
+            cb.free_storage(storage_handle_, cb.ctx);
+        } catch (...) {
+            // If free throws, keep handle marked to avoid reuse.
+            has_storage_ = true;
+            releaseLease(cb);
+            return;
+        }
         has_storage_ = false;
         storage_handle_ = 0;
     }
@@ -181,101 +201,179 @@ PoolExpansionResult PoolExpansion::execute(const PoolExpansionRequest& request,
     result.old_capacity_bytes = old_bytes;
     result.requested_bytes = new_bytes;
 
-    // 1) Reader exclusion for the whole transaction.
-    if (!acquireLease(cb)) {
-        result.status = PoolExpandStatus::ReaderExclusionFailed;
-        result.state = state_;
-        return result;
-    }
-
-    // 2) Allocate new storage before touching live bytes.
-    std::uint64_t storage = 0;
-    const std::uint64_t align = request.alignment == 0 ? 1 : request.alignment;
-    if (!cb.allocate_storage(new_bytes, align, storage, cb.ctx) || storage == 0) {
-        cleanupAfterFailure(cb, false);
-        state_ = PoolExpansionState::RolledBack;
-        result.status = PoolExpandStatus::AllocationFailed;
-        result.state = state_;
-        return result;
-    }
-    has_storage_ = true;
-    storage_handle_ = storage;
-    result.storage_handle = storage;
-    state_ = PoolExpansionState::Allocated;
-
-    // 3) Pre-register ownership before publication. This must be reversible.
-    std::uint64_t reg = 0;
-    if (!cb.pre_register_expansion(pool_id_, storage_handle_, new_bytes, reg, cb.ctx) || reg == 0) {
-        cleanupAfterFailure(cb, false);
-        state_ = PoolExpansionState::RolledBack;
-        result.status = PoolExpandStatus::PreRegistrationFailed;
-        result.state = state_;
-        return result;
-    }
-    has_registration_ = true;
-    reg_token_ = reg;
-    state_ = PoolExpansionState::PreRegistered;
-
-    // 4) Snapshot and verify expected original bytes before any write.
     std::vector<PoolPatchJournalEntry> journal;
-    journal.reserve(patches.size());
-    for (const auto& p : patches) {
-        PoolPatchJournalEntry entry;
-        entry.address = p.address;
-        entry.original.assign(p.expected_original.size(), 0);
-        if (!cb.read_bytes(p.address, entry.original.data(), entry.original.size(), cb.ctx)) {
-            cleanupAfterFailure(cb, false);
-            state_ = PoolExpansionState::RolledBack;
-            result.status = PoolExpandStatus::SnapshotFailed;
+    try {
+        // 1) Reader exclusion for the whole transaction.
+        if (!acquireLease(cb)) {
+            result.status = PoolExpandStatus::ReaderExclusionFailed;
             result.state = state_;
             return result;
         }
-        if (entry.original != p.expected_original) {
-            cleanupAfterFailure(cb, false);
-            state_ = PoolExpansionState::RolledBack;
-            result.status = PoolExpandStatus::PatchConflict;
-            result.state = state_;
-            return result;
-        }
-        entry.written = p.replacement;
-        entry.written_ok = false;
-        journal.push_back(entry);
-    }
-    state_ = PoolExpansionState::Snapshotted;
 
-    // 5) Apply patches with local journal. Any failure rolls back written bytes.
-    for (std::size_t i = 0; i < patches.size(); ++i) {
-        const auto& p = patches[i];
-        if (!cb.write_bytes(p.address, p.replacement.data(), p.replacement.size(), cb.ctx)) {
-            // Write may be partial: mark as written_ok so rollback attempts restore.
+        // 2) Allocate new storage before touching live bytes.
+        std::uint64_t storage = 0;
+        const std::uint64_t align = request.alignment == 0 ? 1 : request.alignment;
+        bool alloc_ok = false;
+        try {
+            alloc_ok = cb.allocate_storage(new_bytes, align, storage, cb.ctx) && storage != 0;
+        } catch (...) {
+            alloc_ok = false;
+        }
+        if (!alloc_ok) {
+            cleanupAfterFailure(cb, false);
+            state_ = PoolExpansionState::RolledBack;
+            result.status = PoolExpandStatus::AllocationFailed;
+            result.state = state_;
+            return result;
+        }
+        has_storage_ = true;
+        storage_handle_ = storage;
+        result.storage_handle = storage;
+        state_ = PoolExpansionState::Allocated;
+
+        // 3) Pre-register ownership before publication. This must be reversible.
+        std::uint64_t reg = 0;
+        bool prereg_ok = false;
+        try {
+            prereg_ok = cb.pre_register_expansion(pool_id_, storage_handle_, new_bytes, reg, cb.ctx) && reg != 0;
+        } catch (...) {
+            prereg_ok = false;
+        }
+        if (!prereg_ok) {
+            cleanupAfterFailure(cb, false);
+            state_ = PoolExpansionState::RolledBack;
+            result.status = PoolExpandStatus::PreRegistrationFailed;
+            result.state = state_;
+            return result;
+        }
+        has_registration_ = true;
+        reg_token_ = reg;
+        state_ = PoolExpansionState::PreRegistered;
+
+        // 4) Snapshot and verify expected original bytes before any write.
+        journal.reserve(patches.size());
+        for (const auto& p : patches) {
+            PoolPatchJournalEntry entry;
+            entry.address = p.address;
+            entry.original.assign(p.expected_original.size(), 0);
+            bool read_ok = false;
+            try {
+                read_ok = cb.read_bytes(p.address, entry.original.data(), entry.original.size(), cb.ctx);
+            } catch (...) {
+                read_ok = false;
+            }
+            if (!read_ok) {
+                cleanupAfterFailure(cb, false);
+                state_ = PoolExpansionState::RolledBack;
+                result.status = PoolExpandStatus::SnapshotFailed;
+                result.state = state_;
+                return result;
+            }
+            if (entry.original != p.expected_original) {
+                cleanupAfterFailure(cb, false);
+                state_ = PoolExpansionState::RolledBack;
+                result.status = PoolExpandStatus::PatchConflict;
+                result.state = state_;
+                return result;
+            }
+            entry.written = p.replacement;
+            entry.written_ok = false;
+            journal.push_back(entry);
+        }
+        state_ = PoolExpansionState::Snapshotted;
+
+        // 5) Apply patches with local journal. Any failure rolls back written bytes.
+        for (std::size_t i = 0; i < patches.size(); ++i) {
+            const auto& p = patches[i];
+            bool wrote = false;
+            try {
+                wrote = cb.write_bytes(p.address, p.replacement.data(), p.replacement.size(), cb.ctx);
+            } catch (...) {
+                // Treat as partial write failure: mark and attempt rollback.
+                wrote = false;
+            }
+            if (!wrote) {
+                // Write may be partial: mark as written_ok so rollback attempts restore.
+                journal[i].written_ok = true;
+                const bool rolled = rollbackWrites(cb, journal);
+                result.journal = journal;
+                result.patches_applied = i;
+                if (!rolled) {
+                    // Quarantine: never free storage, never commit registration.
+                    has_registration_ = false; // cannot safely roll back after partial unknown state
+                    has_storage_ = false;      // retained, not owned/freed
+                    releaseLease(cb);
+                    state_ = PoolExpansionState::Quarantined;
+                    result.status = PoolExpandStatus::RollbackFailedQuarantined;
+                    result.state = state_;
+                    result.quarantine_retained = true;
+                    return result;
+                }
+                cleanupAfterFailure(cb, false);
+                state_ = PoolExpansionState::RolledBack;
+                result.status = PoolExpandStatus::WriteFailed;
+                result.state = state_;
+                return result;
+            }
             journal[i].written_ok = true;
-            const bool rolled = rollbackWrites(cb, journal);
-            result.journal = journal;
-            result.patches_applied = i;
-            if (!rolled) {
-                // Quarantine: never free storage, never commit registration.
-                has_registration_ = false; // cannot safely roll back after partial unknown state
-                has_storage_ = false;      // retained, not owned/freed
+            std::vector<std::uint8_t> verify(p.replacement.size(), 0);
+            bool verify_ok = false;
+            try {
+                verify_ok = cb.read_bytes(p.address, verify.data(), verify.size(), cb.ctx) && verify == p.replacement;
+            } catch (...) {
+                verify_ok = false;
+            }
+            if (!verify_ok) {
+                // The write may be partial; attempt rollback.
+                const bool rolled = rollbackWrites(cb, journal);
+                result.journal = journal;
+                result.patches_applied = i + 1;
+                if (!rolled) {
+                    has_registration_ = false;
+                    has_storage_ = false;
+                    releaseLease(cb);
+                    state_ = PoolExpansionState::Quarantined;
+                    result.status = PoolExpandStatus::RollbackFailedQuarantined;
+                    result.state = state_;
+                    result.quarantine_retained = true;
+                    return result;
+                }
+                cleanupAfterFailure(cb, false);
+                state_ = PoolExpansionState::RolledBack;
+                result.status = PoolExpandStatus::VerificationFailed;
+                result.state = state_;
+                return result;
+            }
+        }
+        state_ = PoolExpansionState::Patched;
+        result.journal = journal;
+        result.patches_applied = journal.size();
+
+        // 6) Commit registration (publication). If this fails, roll back bytes.
+        bool commit_ok = false;
+        bool commit_threw = false;
+        try {
+            commit_ok = cb.commit_registration(pool_id_, reg_token_, cb.ctx);
+        } catch (...) {
+            commit_ok = false;
+            commit_threw = true;
+        }
+        if (!commit_ok) {
+            if (commit_threw) {
+                // Commit callback threw: publication state unknown. Quarantine.
+                has_registration_ = false;
+                has_storage_ = false;
                 releaseLease(cb);
                 state_ = PoolExpansionState::Quarantined;
                 result.status = PoolExpandStatus::RollbackFailedQuarantined;
                 result.state = state_;
                 result.quarantine_retained = true;
+                result.journal = journal;
+                result.patches_applied = journal.size();
                 return result;
             }
-            cleanupAfterFailure(cb, false);
-            state_ = PoolExpansionState::RolledBack;
-            result.status = PoolExpandStatus::WriteFailed;
-            result.state = state_;
-            return result;
-        }
-        journal[i].written_ok = true;
-        std::vector<std::uint8_t> verify(p.replacement.size(), 0);
-        if (!cb.read_bytes(p.address, verify.data(), verify.size(), cb.ctx) || verify != p.replacement) {
-            // The write may be partial; attempt rollback.
             const bool rolled = rollbackWrites(cb, journal);
-            result.journal = journal;
-            result.patches_applied = i + 1;
+            result.patches_applied = journal.size();
             if (!rolled) {
                 has_registration_ = false;
                 has_storage_ = false;
@@ -288,20 +386,51 @@ PoolExpansionResult PoolExpansion::execute(const PoolExpansionRequest& request,
             }
             cleanupAfterFailure(cb, false);
             state_ = PoolExpansionState::RolledBack;
-            result.status = PoolExpandStatus::VerificationFailed;
+            result.status = PoolExpandStatus::PreRegistrationFailed;
             result.state = state_;
             return result;
         }
-    }
-    state_ = PoolExpansionState::Patched;
-    result.journal = journal;
-    result.patches_applied = journal.size();
+        has_registration_ = false; // ownership transferred
+        result.registration_committed = true;
+        state_ = PoolExpansionState::Committed;
 
-    // 6) Commit registration (publication). If this fails, roll back bytes.
-    if (!cb.commit_registration(pool_id_, reg_token_, cb.ctx)) {
-        const bool rolled = rollbackWrites(cb, journal);
-        result.patches_applied = journal.size();
-        if (!rolled) {
+        // 7) Release reader exclusion last. Storage remains owned by the registry/caller side.
+        releaseLease(cb);
+        if (has_lease_) {
+            // Lease release failed; cannot guarantee readers are unblocked safely.
+            // Ownership was already transferred on commit, so do not free storage.
+            state_ = PoolExpansionState::Quarantined;
+            result.status = PoolExpandStatus::RollbackFailedQuarantined;
+            result.state = state_;
+            result.quarantine_retained = true;
+            return result;
+        }
+        result.status = PoolExpandStatus::Ok;
+        result.state = state_;
+        return result;
+    } catch (...) {
+        // Unexpected exception from validation/callback path. Fail closed.
+        bool any_written = false;
+        for (const auto& e : journal) {
+            if (e.written_ok) { any_written = true; break; }
+        }
+        if (any_written) {
+            const bool rolled = rollbackWrites(cb, journal);
+            result.journal = journal;
+            if (!rolled) {
+                has_registration_ = false;
+                has_storage_ = false;
+                releaseLease(cb);
+                state_ = PoolExpansionState::Quarantined;
+                result.status = PoolExpandStatus::RollbackFailedQuarantined;
+                result.state = state_;
+                result.quarantine_retained = true;
+                return result;
+            }
+        }
+        // No writes committed to live state (or rolled back). Keep storage quarantined if uncertain.
+        const bool keep_storage = has_storage_ && (state_ >= PoolExpansionState::PreRegistered);
+        if (keep_storage) {
             has_registration_ = false;
             has_storage_ = false;
             releaseLease(cb);
@@ -313,19 +442,10 @@ PoolExpansionResult PoolExpansion::execute(const PoolExpansionRequest& request,
         }
         cleanupAfterFailure(cb, false);
         state_ = PoolExpansionState::RolledBack;
-        result.status = PoolExpandStatus::PreRegistrationFailed;
+        result.status = PoolExpandStatus::InternalError;
         result.state = state_;
         return result;
     }
-    has_registration_ = false; // ownership transferred
-    result.registration_committed = true;
-    state_ = PoolExpansionState::Committed;
-
-    // 7) Release reader exclusion last. Storage remains owned by the registry/caller side.
-    releaseLease(cb);
-    result.status = PoolExpandStatus::Ok;
-    result.state = state_;
-    return result;
 }
 
 } // namespace vcp

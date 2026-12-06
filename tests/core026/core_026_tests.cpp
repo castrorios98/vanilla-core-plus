@@ -273,14 +273,16 @@ void suite_t04_absent_vs_unknown(SuiteContext& ctx, CoordinationPort& port) {
     const EntityRef vehicle = w.alloc(Resource::Vehicle, 7);
     const EntityRef driver = w.alloc(Resource::Ped, 3);
 
-    VCP_CK(ctx, Result::AbsentSubject != Result::UnknownSubject);
+    const Result absent = Result::AbsentSubject;
+    const Result unknown = Result::UnknownSubject;
+    VCP_CK(ctx, absent != unknown);
 
     {
         // An empty seat is a proven fact: the entity exists, the driver does not.
         ActorClaim claim{};
-        DriverObservation absent = w.look(vehicle, driver);
-        absent.presence = Presence::Absent;
-        VCP_CK(ctx, port.identify_driver(absent, claim) == Result::AbsentSubject);
+        DriverObservation observation = w.look(vehicle, driver);
+        observation.presence = Presence::Absent;
+        VCP_CK(ctx, port.identify_driver(observation, claim) == Result::AbsentSubject);
         VCP_CK(ctx, claim.claim == 0);
         VCP_CK(ctx, !claim.has_driver);
     }
@@ -289,9 +291,9 @@ void suite_t04_absent_vs_unknown(SuiteContext& ctx, CoordinationPort& port) {
         // Not knowing the driver is a different fact and must not be reported as
         // an absent driver, nor as an authorization.
         ActorClaim claim{};
-        DriverObservation unknown = w.look(vehicle, driver);
-        unknown.presence = Presence::Unknown;
-        const Result result = port.identify_driver(unknown, claim);
+        DriverObservation unknown_obs = w.look(vehicle, driver);
+        unknown_obs.presence = Presence::Unknown;
+        const Result result = port.identify_driver(unknown_obs, claim);
         VCP_CK(ctx, result == Result::UnknownSubject);
         VCP_CK(ctx, result != Result::AbsentSubject);
         VCP_CK(ctx, claim.claim == 0);
@@ -310,10 +312,10 @@ void suite_t04_absent_vs_unknown(SuiteContext& ctx, CoordinationPort& port) {
         // An absent driver whose reported ped handle is meaningless stays absent:
         // the vehicle assertion is what proved the fact.
         ActorClaim claim{};
-        DriverObservation absent = w.look(vehicle, driver);
-        absent.presence = Presence::Absent;
-        absent.driver = EntityRef{};
-        VCP_CK(ctx, port.identify_driver(absent, claim) == Result::AbsentSubject);
+        DriverObservation observation = w.look(vehicle, driver);
+        observation.presence = Presence::Absent;
+        observation.driver = EntityRef{};
+        VCP_CK(ctx, port.identify_driver(observation, claim) == Result::AbsentSubject);
         VCP_CK(ctx, claim.claim == 0);
     }
 
