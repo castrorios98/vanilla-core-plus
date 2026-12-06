@@ -346,13 +346,15 @@ if(BUILD_TESTING)
     set_tests_properties(vcp_limit001_tests PROPERTIES TIMEOUT 60)
 endif()
 
-# RENDER-001 distant lights/LOD selector. Pure math: no RenderWare, no hook.
+# LOD-003 distant light system. Stateful selector: fixed budget, deferred
+# admission, stable identity, deduplication, smoothstep distance fade, bounded
+# hash probes, no per-frame allocation. Portable math: no RenderWare, no hook.
 if(BUILD_TESTING)
-    add_executable(vcp_render001_tests tests/render001_tests.cpp)
-    target_link_libraries(vcp_render001_tests PRIVATE vcp_core)
-    vcp_enable_warnings(vcp_render001_tests)
-    add_test(NAME vcp_render001_tests COMMAND vcp_render001_tests)
-    set_tests_properties(vcp_render001_tests PROPERTIES TIMEOUT 60)
+    add_executable(vcp_lod003_tests tests/lod003_tests.cpp)
+    target_link_libraries(vcp_lod003_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_lod003_tests)
+    add_test(NAME vcp_lod003_tests COMMAND vcp_lod003_tests)
+    set_tests_properties(vcp_lod003_tests PROPERTIES TIMEOUT 60)
 endif()
 
 # RENDER-002 alpha-test state scope. Mock sink only: no RenderWare, no hook.

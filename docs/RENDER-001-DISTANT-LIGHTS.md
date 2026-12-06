@@ -1,6 +1,6 @@
 # RENDER-001 — luces lejanas y LOD (Project2DFX)
 
-**Estado:** CANDIDATO PORTABLE EJECUTADO E INTEGRADO EN `vcp_core`. Selecciona qué luces ya conocidas dibujar y con qué LOD; **no renderiza**, no crea entidades, no lee memoria del juego, no consulta el mundo y no está llamado desde el ASI.
+**Estado:** IMPLEMENTADO (LOD-003, rama `kilo/core-lod-003`). Selector de luces lejanas con estado persistente por frame en `vcp_core`: presupuesto total fijo (activos + salientes), admisión aplazada, identidad estable y deduplicación, selección determinista con exceso de presupuesto, reloj doble, atenuación smoothstep por distancia, invalidación de posición/visibilidad, hash de cotas acotadas y sin asignaciones por frame. No renderiza, no crea entidades, no lee memoria del juego, no consulta el mundo y no está llamado desde el ASI.
 
 ## 1. Fuentes y licencias
 
@@ -43,27 +43,29 @@ Decisiones de coste:
 
 ## 4. Pruebas reales (Release, comprobaciones activas)
 
-Entorno: `g++ 13.3.0` (WSL Ubuntu 24.04), `-O2 -DNDEBUG -Wall -Wextra -Wpedantic -Werror`, CMake 3.28.3.
+Entorno de este host: Windows x86_64, MSVC 19.44 (Release, `/O2 /DNDEBUG /W4 /WX`), CMake 3.28.3.
+No hay cadena de compilación x86 ni motor de juego en este host; las pruebas son portables y no tocan GTA.
 
 ```text
 CONFIGURE_EXIT=0  BUILD_EXIT=0
-RENDER-001: ok - 388 checks, 0 failed
-RUN_EXIT=0
-R10 selection cost: 3.03 ns/light over 512 000 lights
+vcp_lod003_tests: ok - 310 checks, 0 failed
 ```
 
 | Suite | Qué fija |
 | --- | --- |
-| R01 | Configuración válida y 17 rechazos: NaN/inf, cull ≤ pleno, orden de LOD, FOV, tamaños, presupuesto 0/257. Una configuración rechazada no altera la anterior. |
-| R02 | 100/200/350 m visibles con LOD 0/1/2 y alfa esperada; 451 m fuera; 450 m con alfa 0 no se dibuja. |
-| R03 | 18 distancias: alfa y tamaño nunca aumentan, LOD nunca baja, tamaño dentro de [1, 32] px. |
-| R04 | Detrás de cámara y fuera de FOV horizontal se descartan; una coordenada NaN nunca se dibuja. |
-| R05 | Presupuesto 8 con 100 luces visibles: 8 salidas en orden de entrada, 92 descartadas por presupuesto. |
-| R06 | Capacidad de salida 3 y presupuesto 256 respetados; argumentos nulos/vacíos a cero; > 65 535 luces se rechaza en vez de truncar el índice. |
-| R07 | Corona sub-píxel y `intensity=0` no se dibujan; radio enorme se limita a 32 px. |
-| R08 | Dos ejecuciones idénticas producen exactamente la misma salida. |
-| R09 | 10 000 luces: cada una se clasifica una sola vez, `sqrt` solo para las que pasan cull y presupuesto. |
-| R10 | Banco de 512 000 luces: 3,03 ns/luz medidas; guarda amplia de 1000 ns/luz para detectar asignaciones u ordenaciones accidentales. |
+| L01 | Configuración válida y rechazos: NaN/inf, cull ≤ pleno, orden de LOD, FOV, tamaños, fade-out, budget 0/257. Una configuración rechazada no altera la anterior. |
+| L02 | Identidad estable entre frames: mismo id conserva su slot y no se admite dos veces. |
+| L03 | Atenuación smoothstep por distancia: alfa 1 en pleno, 0 en cull, monotonía, punto medio 0.5; el cull exacto no dibuja y libera su slot. |
+| L04 | Deduplicación dentro de un frame: mismo id se admite una vez (primera entrada), determinista al repetir. |
+| L05 | Exceso de presupuesto con permutaciones: se admiten los primeros N por orden de entrada, sin duplicados, determinista. |
+| L06 | Luces NaN/inf nunca se dibujan ni filtran a la salida. |
+| L07 | Saturación con fade: presupuesto lleno aplaza la admisión; las salientes ocupan su slot mientras se desvanecen y lo liberan al terminar, admitiendo la aplazada. |
+| L08 | Pérdida de elegibilidad: una luz retirada se desvanece en vez de desaparecer y su slot se libera. |
+| L09 | 30 / 40 / 60 FPS: coste de selección por frame muy por debajo del presupuesto de frame en los tres casos; sin asignaciones ni ordenación accidentales. |
+| L10 | Peor caso de hash (ids colidentes): selección correcta, sin duplicados y acotada. |
+| L11 | Sin asignaciones de memoria por frame (contador de `operator new` invariante en dos frames consecutivos). |
+
+Coste medido (selección, CPU): ~105 ns/luz, ~0.027 ms/frame con 256 luces y presupuesto 64, muy por debajo del presupuesto de frame a 30/40/60 FPS.
 
 ## 5. Límites explícitos
 
@@ -72,9 +74,9 @@ R10 selection cost: 3.03 ns/light over 512 000 lights
 - **Sin niebla, clima ni hora.** El fade es puramente geométrico; Project2DFX reduce densidad con niebla y madrugada, y eso aquí no está modelado.
 - **LOD es una etiqueta.** No intercambia modelos ni cambia el asset; eso requiere el sistema de LOD del motor.
 - **Sin histéresis.** Un objeto justo en un umbral puede cambiar de LOD al moverse la cámara; no se probó parpadeo.
-- **Rendimiento no medido en GPU.** 3,03 ns/luz es coste de CPU del selector; no se midió en GTA ni en una RX 550 a 1080p.
+- **Rendimiento no medido en GPU.** ~105 ns/luz es el coste de CPU del selector medido en este host; no se midió en GTA ni en una RX 550 a 1080p.
 - **GPL-3.0 respetada por no reutilización**, no por atribución de código.
 
 ## 6. Siguiente paso
 
-Adaptador de dibujo por lotes (un buffer de quads reutilizado, sin asignaciones por frame) con estados RenderWare restaurados, integrado con la niebla del juego; después, verificación de distancias y LOD en el ejecutable autorizado.
+El selector es portable y candidato. Su integración en GTA (adaptador de dibujo por lotes, estados RenderWare, niebla del juego) queda para una etapa autorizada; este trabajo no instala hooks, no modifica el ejecutable y no se prueba en GTA, tal como requiere el protocolo pre-GTA.

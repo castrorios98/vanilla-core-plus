@@ -5,20 +5,32 @@
 
 namespace vcp {
 
-// RENDER-001 — distant lights and LOD selection (Project2DFX scope).
+// LOD-003 — distant light system (stateful, portable, C++17).
 //
-// Research reference only (no code copied): ThirteenAG/III.VC.SA.IV.Project2DFX
-// @ 0d16c6bb155f4a5fee55f9e82d03c9f343db2324, whose documented behavior is a
-// separate distant-light simulation plus distance/FOV fades, with the distance
-// knobs separated from the engine draw distance. This module is an independent
-// selector: it decides which already-known lights are worth drawing, at what
-// LOD and with which fade. It installs no hook, reads no game memory, creates no
-// entities and is never called by the ASI.
+// Decides which already-known lights are worth drawing, at what LOD and with
+// which fade, across frames. All state lives in fixed-size buffers: no heap
+// allocation, no sorting, bounded work per frame.
 //
-// Cost model: squared distances only, no square root for culled lights, no
-// allocation and no sorting. All state lives in the caller's buffers.
+// Design continued from the LOD-002-R1 checkpoint:
+//   * fixed total budget (active + fading/outgoing lights),
+//   * deferred admission when the budget is full,
+//   * stable identity across frames (caller-provided id),
+//   * deduplication of equal ids within a frame,
+//   * deterministic selection even when candidates exceed the budget,
+//   * double-precision absolute clock,
+//   * smoothstep distance fade,
+//   * position/visibility invalidation (time-based fade out),
+//   * bounded open-addressing hash with a probe cap,
+//   * no per-frame allocations.
+//
+// Research reference only (no code copied): ThirteenAG/III.VC.SA.IV.Project2DFX,
+// whose documented behavior is a separate distant-light simulation with
+// distance/FOV fades. This module is an independent selector: it installs no
+// hook, reads no game memory, creates no entities and is never called by the
+// ASI.
 
 struct DistantLight {
+    std::uint32_t id{0};              // stable identity across frames
     float x{0.0f};
     float y{0.0f};
     float z{0.0f};
@@ -46,8 +58,10 @@ struct DistantLightConfig {
     float min_corona_px{1.0f};
     // Fill-rate cap: a corona never covers more than this many pixels.
     float max_corona_px{32.0f};
-    // Hard budget; the selector never writes more, even if more are visible.
+    // Fixed total budget: active + fading/outgoing lights never exceed this.
     std::uint16_t max_lights{64};
+    // Time (seconds) a light takes to fade out once it loses eligibility.
+    double fade_out_seconds{0.5};
 };
 
 struct DistantLightCamera {
@@ -64,48 +78,95 @@ struct DistantLightCamera {
 };
 
 struct DistantLightOutput {
-    std::uint16_t index{0};     // index in the caller's input array
-    std::uint8_t lod{0};        // 0, 1 or 2
-    float alpha{0.0f};          // distance fade * intensity, 0..1
+    std::uint32_t id{0};              // stable identity of the light
+    std::uint16_t index{0};           // input index of the light owning the slot
+    std::uint8_t lod{0};              // 0, 1 or 2
+    float alpha{0.0f};                // distance fade * intensity * fade-out, 0..1
     float size_px{0.0f};
     float distance_m{0.0f};
 };
 
-class DistantLightSelector {
+class DistantLightSystem {
 public:
     static constexpr std::size_t kMaxLights = 256;
+    static constexpr std::size_t kMaxProbes = 64;
 
     // Rejects non-finite or inconsistent settings instead of clamping them.
     bool configure(const DistantLightConfig& config) noexcept;
     const DistantLightConfig& config() const noexcept { return config_; }
 
-    // Fills `out` with at most config().max_lights visible lights and returns
-    // how many were written. Returns 0 for invalid arguments, a full output
-    // buffer or an unconfigured selector. The output is deterministic: input
-    // order, no sorting, no reallocation.
-    std::size_t select(const DistantLightCamera& camera, const DistantLight* lights,
-                       std::size_t count, DistantLightOutput* out,
-                       std::size_t out_capacity) noexcept;
+    // Processes one frame. `now` is absolute time in seconds (double clock).
+    // Writes at most out_capacity outputs and returns how many were written.
+    // Deterministic: input order, no sorting, no allocation, bounded probes.
+    std::size_t update(const DistantLightCamera& camera, double now,
+                       const DistantLight* lights, std::size_t count,
+                       DistantLightOutput* out, std::size_t out_capacity) noexcept;
 
-    // Observability for tests and diagnostics. Squared distances are computed
-    // once per input light; square roots only for lights that survive culling.
+    // Observability for tests and diagnostics.
     std::uint64_t considered() const noexcept { return considered_; }
+    std::uint64_t eligible() const noexcept { return eligible_; }
+    std::uint64_t admitted() const noexcept { return admitted_; }
+    std::uint64_t deferred() const noexcept { return deferred_; }
+    std::uint64_t duplicates() const noexcept { return duplicates_; }
     std::uint64_t culled_distance() const noexcept { return culled_distance_; }
     std::uint64_t culled_frustum() const noexcept { return culled_frustum_; }
-    std::uint64_t culled_subpixel() const noexcept { return culled_subpixel_; }
-    std::uint64_t dropped_budget() const noexcept { return dropped_budget_; }
-    std::uint64_t squareRoots() const noexcept { return square_roots_; }
+    std::uint64_t culled_invalid() const noexcept { return culled_invalid_; }
+    std::uint64_t faded_out() const noexcept { return faded_out_; }
+    std::uint64_t hash_probes() const noexcept { return hash_probes_; }
+    std::uint64_t hash_probe_overflow() const noexcept { return hash_probe_overflow_; }
+    std::size_t slotCount() const noexcept { return slot_count_; }
+    std::size_t maxLights() const noexcept { return config_.max_lights; }
     void resetCounters() noexcept;
 
 private:
     DistantLightConfig config_{};
     bool configured_{false};
+
+    struct Slot {
+        std::uint32_t id{0};
+        std::uint16_t index{0};       // input index that last refreshed the slot
+        bool occupied{false};
+        bool fading_out{false};
+        double fade_start{0.0};       // absolute time when fade-out began
+        double last_seen{0.0};
+        float distance_m{0.0f};
+        DistantLight light{};
+    };
+
+    struct HashEntry {
+        std::uint32_t id{0};
+        std::int32_t slot{-1};        // -1 == empty
+    };
+
+    static constexpr std::size_t kHashCapacity = 512; // 2 * kMaxLights, load <= 0.5
+
+    Slot slots_[kMaxLights]{};
+    std::size_t slot_count_{0};
+    HashEntry hash_[kHashCapacity]{};
+
     std::uint64_t considered_{0};
+    std::uint64_t eligible_{0};
+    std::uint64_t admitted_{0};
+    std::uint64_t deferred_{0};
+    std::uint64_t duplicates_{0};
     std::uint64_t culled_distance_{0};
     std::uint64_t culled_frustum_{0};
-    std::uint64_t culled_subpixel_{0};
-    std::uint64_t dropped_budget_{0};
-    std::uint64_t square_roots_{0};
+    std::uint64_t culled_invalid_{0};
+    std::uint64_t faded_out_{0};
+    std::uint64_t hash_probes_{0};
+    std::uint64_t hash_probe_overflow_{0};
+
+    void clearHash() noexcept;
+    std::int32_t findSlot(std::uint32_t id) noexcept;
+    void insertHash(std::uint32_t id, std::int32_t slot) noexcept;
+    std::int32_t findEmptySlot() noexcept;
+    void freeSlot(std::size_t slot) noexcept;
+
+    bool validLight(const DistantLight& light) noexcept;
+    float distanceAlpha(float distance) const noexcept;
+    float fadeOutMultiplier(const Slot& slot, double now) const noexcept;
+    std::uint8_t lodFor(float distance) const noexcept;
+    float sizePx(float distance, float radius) const noexcept;
 };
 
 } // namespace vcp
