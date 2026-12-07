@@ -144,8 +144,8 @@ void suiteT08NoClamping() {
 
 // T09 — the documented default constant is exactly 1.0.
 void suiteT09DefaultConstant() {
-    VCP_CK(vcp::kTimecycleIlluminationDefault == 1.0);
-    VCP_CK(vcp::kIlluminationColumn == 11);
+    static_assert(vcp::kTimecycleIlluminationDefault == 1.0);
+    static_assert(vcp::kIlluminationColumn == 11);
 }
 
 // T10 — tabs as separators and mixed spacing parse identically.
