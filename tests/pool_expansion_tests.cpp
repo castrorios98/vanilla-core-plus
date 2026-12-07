@@ -412,25 +412,70 @@ static bool cbWriteThrow(std::uint64_t, const std::uint8_t*, std::size_t, void* 
     throw std::runtime_error("boom");
 }
 
-static void testExceptionLeavesQuarantineNotFree() {
-    // The transaction itself does not catch exceptions from callbacks; but RAII destructor must not free.
+static void testExceptionDuringWriteFailsClosed() {
+    // execute() must not propagate callback exceptions. A write exception is
+    // treated as a failed/partial write: rollback is attempted, but the same
+    // throwing callback makes rollback unverifiable => fail closed to quarantine.
     FakeMemory m; auto patches = makePatches(); seedMemory(m, patches);
     auto cb = makeCb(m);
     cb.write_bytes = cbWriteThrow;
-    bool threw = false;
-    {
-        PoolExpansion tx;
-        try {
-            (void)tx.execute(makeReq(), patches, cb);
-        } catch (...) {
-            threw = true;
-        }
-        // destructor runs here; it must not free storage/registration
-    }
-    CHECK(threw);
-    // The important safety property: storage was NOT freed, registration NOT rolled back by destructor.
+    PoolExpansion tx;
+    auto res = tx.execute(makeReq(), patches, cb);
+    CHECK_EQ(res.status, PoolExpandStatus::RollbackFailedQuarantined);
+    CHECK_EQ(res.state, PoolExpansionState::Quarantined);
+    CHECK(res.quarantine_retained);
+    CHECK(!m.lease_held);
+    CHECK(!m.storage_freed);      // retained/quarantined
+    CHECK(!m.registration_committed);
+}
+
+static bool cbAllocThrow(std::uint64_t, std::uint64_t, std::uint64_t&, void*) {
+    throw std::runtime_error("alloc boom");
+}
+static bool cbPreRegThrow(std::uint32_t, std::uint64_t, std::uint64_t, std::uint64_t&, void*) {
+    throw std::runtime_error("prereg boom");
+}
+static bool cbCommitThrow(std::uint32_t, std::uint64_t, void*) {
+    throw std::runtime_error("commit boom");
+}
+
+static void testExceptionDuringAllocFailsClosed() {
+    FakeMemory m; auto patches = makePatches(); seedMemory(m, patches);
+    auto cb = makeCb(m);
+    cb.allocate_storage = cbAllocThrow;
+    PoolExpansion tx;
+    auto res = tx.execute(makeReq(), patches, cb);
+    CHECK_EQ(res.status, PoolExpandStatus::AllocationFailed);
+    CHECK_EQ(res.state, PoolExpansionState::RolledBack);
+    CHECK(!m.lease_held);
+    CHECK(m.allocs.empty());
+}
+
+static void testExceptionDuringPreRegFailsClosed() {
+    FakeMemory m; auto patches = makePatches(); seedMemory(m, patches);
+    auto cb = makeCb(m);
+    cb.pre_register_expansion = cbPreRegThrow;
+    PoolExpansion tx;
+    auto res = tx.execute(makeReq(), patches, cb);
+    CHECK_EQ(res.status, PoolExpandStatus::PreRegistrationFailed);
+    CHECK_EQ(res.state, PoolExpansionState::RolledBack);
+    CHECK(!m.lease_held);
+    CHECK(m.storage_freed);
+}
+
+static void testExceptionDuringCommitQuarantines() {
+    // Commit threw: publication state is unknown, so fail closed to quarantine.
+    FakeMemory m; auto patches = makePatches(); seedMemory(m, patches);
+    auto cb = makeCb(m);
+    cb.commit_registration = cbCommitThrow;
+    PoolExpansion tx;
+    auto res = tx.execute(makeReq(), patches, cb);
+    CHECK_EQ(res.status, PoolExpandStatus::RollbackFailedQuarantined);
+    CHECK_EQ(res.state, PoolExpansionState::Quarantined);
+    CHECK(res.quarantine_retained);
+    CHECK(!m.lease_held);
     CHECK(!m.storage_freed);
-    CHECK(!m.registration_rolled_back);
+    CHECK(!m.registration_committed);
 }
 
 static void testZeroAlignmentMeansOne() {
@@ -476,7 +521,10 @@ int main() {
     testOverlapRejected();
     testMaxIndexPolicy();
     testReaderLeaseHeldDuringCallbacks();
-    testExceptionLeavesQuarantineNotFree();
+    testExceptionDuringWriteFailsClosed();
+    testExceptionDuringAllocFailsClosed();
+    testExceptionDuringPreRegFailsClosed();
+    testExceptionDuringCommitQuarantines();
     testZeroAlignmentMeansOne();
     testRejectsNoPatches();
     testPreRegistrationFailureRollsBack();
