@@ -7,6 +7,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 
 namespace {
 
@@ -274,6 +275,31 @@ void suiteE10Determinism() {
     VCP_CK(a.queued() == b.queued());
 }
 
+void suiteE11OverflowPreservesAccounting() {
+    constexpr auto max = (std::numeric_limits<std::uint64_t>::max)();
+    vcp::StreamingScheduler scheduler;
+    VCP_CK(scheduler.configure(vcp::StreamingSchedulerConfig{}));
+    VCP_CK(scheduler.noteLoaded(1, 10, max - 3, true));
+    VCP_CK(scheduler.enqueue(request(2, 20, 4)));
+    VCP_CK(!scheduler.noteLoaded(2, 20, 4, false));
+    VCP_CK(scheduler.queued() == 1);
+    VCP_CK(!scheduler.isResident(2));
+    VCP_CK(scheduler.workingSetBytes() == max - 3);
+    VCP_CK(scheduler.noteLoaded(2, 20, 3, false));
+    VCP_CK(!scheduler.noteLoaded(2, 0, 4, true));
+    VCP_CK(!scheduler.isPinned(2));
+    VCP_CK(scheduler.workingSetBytes() == max);
+    VCP_CK(scheduler.noteUnloaded(1));
+    VCP_CK(scheduler.workingSetBytes() == 3);
+
+    vcp::StreamingRequest victim{};
+    VCP_CK(scheduler.evictToBudget(0, &victim, 1) == 1);
+    VCP_CK(scheduler.noteLoaded(1, 10, max, false));
+    VCP_CK(scheduler.evictToBudget(0, &victim, 1) == 1);
+    VCP_CK(scheduler.stats().bytes_evicted == max);
+    VCP_CK(scheduler.workingSetBytes() == 0);
+}
+
 } // namespace
 
 int main() {
@@ -298,6 +324,7 @@ int main() {
     suiteE06Cancellation();
     suiteE07Eviction();
     suiteE08ResidencyAccounting();
+    suiteE11OverflowPreservesAccounting();
 
     std::cout << "progress and determinism\n";
     suiteE09Progress();

@@ -1,9 +1,12 @@
 #include "vcp/streaming_scheduler.hpp"
 
+#include <limits>
+
 namespace vcp {
 namespace {
 
 constexpr std::size_t kNotFound = static_cast<std::size_t>(-1);
+constexpr auto kMaxBytes = (std::numeric_limits<std::uint64_t>::max)();
 
 bool validConfig(const StreamingSchedulerConfig& config) noexcept {
     return config.requests_per_frame >= 1 && config.requests_per_frame <= 32 &&
@@ -158,11 +161,9 @@ bool StreamingScheduler::noteLoaded(std::uint32_t id, std::uint32_t distance_cm,
     const auto existing = findResident(id);
     if (existing != kNotFound) {
         auto& entry = resident_[existing];
-        if (bytes >= entry.bytes) {
-            working_set_bytes_ += bytes - entry.bytes;
-        } else {
-            working_set_bytes_ -= entry.bytes - bytes;
-        }
+        const auto other_bytes = working_set_bytes_ - entry.bytes;
+        if (bytes > kMaxBytes - other_bytes) return false;
+        working_set_bytes_ = other_bytes + bytes;
         entry.bytes = bytes;
         entry.distance_cm = distance_cm;
         entry.pinned = pinned;
@@ -178,6 +179,7 @@ bool StreamingScheduler::noteLoaded(std::uint32_t id, std::uint32_t distance_cm,
             ++stats_.resident_full;
             return false;
         }
+        if (bytes > kMaxBytes - working_set_bytes_) return false;
         resident_[free].used = true;
         resident_[free].id = id;
         resident_[free].distance_cm = distance_cm;
@@ -240,7 +242,9 @@ std::size_t StreamingScheduler::evictToBudget(std::uint64_t budget_bytes,
         resident_[victim] = ResidentEntry{};
         ++emitted;
         ++stats_.evicted;
-        stats_.bytes_evicted += out[emitted - 1].bytes;
+        const auto bytes = out[emitted - 1].bytes;
+        stats_.bytes_evicted = bytes > kMaxBytes - stats_.bytes_evicted
+            ? kMaxBytes : stats_.bytes_evicted + bytes;
     }
     return emitted;
 }

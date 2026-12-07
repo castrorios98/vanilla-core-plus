@@ -73,6 +73,7 @@ public:
 
     // Marks a resource resident. An already resident id updates its distance and
     // size (delta accounting); a queued id is removed from the queue.
+    // An unrepresentable working set leaves residency and the queue intact.
     bool noteLoaded(std::uint32_t id, std::uint32_t distance_cm,
                     std::uint64_t bytes, bool pinned) noexcept;
     bool noteUnloaded(std::uint32_t id) noexcept;
