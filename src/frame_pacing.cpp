@@ -39,6 +39,10 @@ PacingPlan FramePacer::plan(double elapsed_ms) noexcept {
         return plan;
     }
 
+    if (elapsed_ms < 0.0) {
+        plan.status = PacingStatus::NegativeElapsed;
+        return plan;
+    }
     const double remaining = plan.budget_ms - elapsed_ms;
     if (remaining <= 0.0) {
         plan.status = PacingStatus::BehindBudget;

@@ -29,6 +29,7 @@ enum class PacingStatus : std::uint8_t {
     NotConfigured,
     NotFinite,
     BehindBudget,
+    NegativeElapsed,
 };
 
 struct PacingPlan {

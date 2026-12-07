@@ -168,6 +168,23 @@ void suiteV06ConfigurationIntegration() {
                .error == vcp::ConfigError::DuplicateKey);
 }
 
+void suiteV07RejectsClockRegression() {
+    for (const double fps : {30.0, 40.0, 60.0}) {
+        vcp::FramePacer pacer;
+        VCP_CK(pacer.configure(vcp::FramePacingConfig{fps, 1.0, 10.0}));
+        const auto rejected = pacer.plan(-1.0);
+        VCP_CK(rejected.status == vcp::PacingStatus::NegativeElapsed);
+        VCP_CK(!rejected.wait);
+        VCP_CK(rejected.sleep_ms == 0.0);
+        VCP_CK(rejected.spin_ms == 0.0);
+        VCP_CK(pacer.frames() == 0);
+        const auto plan = pacer.plan(0.25);
+        VCP_CK(plan.ok());
+        VCP_CK(closeTo(plan.remaining_ms, 1000.0 / fps - 0.25, 1e-12));
+        VCP_CK(plan.sleep_ms + plan.spin_ms <= plan.budget_ms);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -178,6 +195,7 @@ int main() {
     suiteV04CorrectionBounds();
     suiteV05DeterminismAndSixty();
     suiteV06ConfigurationIntegration();
+    suiteV07RejectsClockRegression();
 
     std::cout << '\n';
     if (g_failures != 0) {
