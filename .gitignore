@@ -3,3 +3,4 @@
 *.asi
 *.dll
 *.pdb
+/build-limit001/
