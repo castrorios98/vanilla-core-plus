@@ -23,3 +23,9 @@ El clon y el inventario se verificaron localmente. Git con OpenSSL resolvió el 
 ## Primer incremento funcional
 
 Se integraron LIMIT-001/002/003 una sola vez y FIX-002 por separado. El pool reserva un registro de cuarentena y prepara el journal y buffers antes de los callbacks. Conserva los tokens inciertos, bloquea el mismo pool y rangos solapados, rechaza reentrada y sella admisión durante apagado lógico. La compilación inicial detectó C4127 bajo /WX en dos comparaciones constantes de FIX-002; se verifican en compilación con static_assert. MSVC 19.44, SDK 10.0.26100.0, CMake Win32, ASI de arranque pasivo y CTest Release: 50/50. Debug y compilador secundario pendientes en este checkpoint. El contrato portable no acredita pinning del módulo o exclusión en GTA. Siguiente: streaming, propiedad de rangos y matriz de validación final.
+
+## Segundo incremento funcional
+
+Se incorporaron el capturador PDH y su smoke sin el workflow de STREAM-002. El smoke local de Windows PowerShell 5.1 pasó con ocho muestras nominales, dos procesos homónimos, marcas, PID incompatible y salida/reemplazo del proceso observado. RemoteSigned se aplicó solo al proceso de prueba. STREAM-001 rechaza desbordamientos de memoria residente antes de mutar la cola o la residencia y satura bytes acumulados de expulsión. NATIVE-001 verifica lecturas posteriores, conserva reclamaciones de rango tras escrituras parciales y posee sus propios identificadores y bytes de reemplazo. VIGIL-001 rechaza elapsed negativo a 30/40/60 FPS.
+
+Win32 Release y Debug: 50/50 cada uno. Dumpbin confirma PE32 i386. El primer intento de ASan falló al enlazar el probe Debug por VCASAND.lib; se está comprobando la ruta RelWithDebInfo. GCC UCRT64 16.2.0 falla al invocar cc1plus incluso con un programa mínimo y temporales dentro del workspace. Ningún resultado de laboratorio acredita carga en GTA.
