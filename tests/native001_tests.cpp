@@ -46,6 +46,7 @@ struct SyntheticMemory final : vcp::NativeMemory {
     std::uint8_t bytes[64]{};
     bool fail_read{false};
     bool fail_write{false};
+    bool partial_write{false};
 
     bool inRange(std::uintptr_t address, std::size_t length) const {
         return address >= kBase && address + length <= kBase + sizeof(bytes);
@@ -63,6 +64,10 @@ struct SyntheticMemory final : vcp::NativeMemory {
     bool write(std::uintptr_t address, const std::uint8_t* data,
                std::size_t length) noexcept override {
         if (fail_write || data == nullptr || !inRange(address, length)) {
+            return false;
+        }
+        if (partial_write) {
+            bytes[address - kBase] = data[0];
             return false;
         }
         std::memcpy(bytes + (address - kBase), data, length);
@@ -307,6 +312,52 @@ void suiteN08FullChainFromConfiguration() {
     VCP_CK(memory.bytes[1] == 0x90);
 }
 
+void suiteN09TerminalBinding() {
+    const auto build = syntheticBuild();
+    {
+        SyntheticMemory memory;
+        std::memcpy(memory.bytes, kExpected, sizeof(kExpected));
+        memory.partial_write = true;
+        vcp::PatchRegistry registry;
+        vcp::NativeBinding binding;
+        VCP_CK(binding.admit(build, build.fingerprint, kAccredited) == vcp::NativeStatus::Ok);
+        const auto target = site(kBase, "vcp.partial", kExpected, kReplacement, 2);
+        VCP_CK(binding.install(memory, registry, target) == vcp::NativeStatus::Quarantined);
+        VCP_CK(binding.quarantined());
+        VCP_CK(memory.bytes[0] == kReplacement[0]);
+        VCP_CK(memory.bytes[1] == kExpected[1]);
+        VCP_CK(binding.admit(build, build.fingerprint, kAccredited) == vcp::NativeStatus::Quarantined);
+        VCP_CK(binding.uninstall(memory) == vcp::NativeStatus::Quarantined);
+        VCP_CK(registry.size() == 1);
+        vcp::NativeBinding competitor;
+        VCP_CK(competitor.admit(build, build.fingerprint, kAccredited) == vcp::NativeStatus::Ok);
+        VCP_CK(competitor.install(memory, registry, target) == vcp::NativeStatus::OwnershipConflict);
+    }
+    {
+        SyntheticMemory memory;
+        std::memcpy(memory.bytes, kExpected, sizeof(kExpected));
+        vcp::PatchRegistry registry;
+        vcp::NativeBinding binding;
+        VCP_CK(binding.admit(build, build.fingerprint, kAccredited) == vcp::NativeStatus::Ok);
+        char id[] = "vcp.owned";
+        std::uint8_t replacement[] = {kReplacement[0], kReplacement[1]};
+        VCP_CK(binding.install(memory, registry, site(kBase, id, kExpected, replacement, 2)) ==
+               vcp::NativeStatus::Ok);
+        id[0] = 'x';
+        replacement[0] = 0;
+        VCP_CK(std::strcmp(binding.patchId(), "vcp.owned") == 0);
+        VCP_CK(binding.admit(build, build.fingerprint, kAccredited) == vcp::NativeStatus::OwnershipConflict);
+        VCP_CK(binding.uninstall(memory) == vcp::NativeStatus::Ok);
+        VCP_CK(registry.size() == 0);
+        VCP_CK(binding.install(memory, registry, site(kBase, id, kExpected, kReplacement, 2)) ==
+               vcp::NativeStatus::Ok);
+        memory.partial_write = true;
+        VCP_CK(binding.uninstall(memory) == vcp::NativeStatus::Quarantined);
+        VCP_CK(binding.quarantined());
+        VCP_CK(registry.size() == 1);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -330,6 +381,7 @@ int main() {
     suiteN04OwnershipConflict();
     suiteN05ForeignModification();
     suiteN07WriteFailure();
+    suiteN09TerminalBinding();
 
     std::cout << "configuration to consumer chain\n";
     suiteN08FullChainFromConfiguration();

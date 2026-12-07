@@ -8,9 +8,15 @@ namespace {
 
 constexpr std::string_view kOwner = "VanillaCorePlus";
 
+struct BindingOperation {
+    bool& busy;
+    explicit BindingOperation(bool& flag) : busy(flag) { busy = true; }
+    ~BindingOperation() { busy = false; }
+};
+
 bool sameBytes(const std::uint8_t* left, const std::uint8_t* right,
                std::size_t length) noexcept {
-    return left != nullptr && right != nullptr && std::memcmp(left, right, length) == 0;
+    return std::memcmp(left, right, length) == 0;
 }
 
 } // namespace
@@ -18,85 +24,87 @@ bool sameBytes(const std::uint8_t* left, const std::uint8_t* right,
 NativeStatus NativeBinding::admit(const SupportedBuild& expected,
                                  const ExecutableFingerprint& observed,
                                  SignatureAccreditation accreditation) noexcept {
-    if (!accreditation.accredited || accreditation.profile_id == 0) {
-        return NativeStatus::NotAdmitted;
+    if (quarantined_) return NativeStatus::Quarantined;
+    if (installed_ || busy_) return NativeStatus::OwnershipConflict;
+    admitted_ = accreditation.accredited && accreditation.profile_id != 0 &&
+                matchesFingerprint(observed, expected);
+    return admitted_ ? NativeStatus::Ok : NativeStatus::NotAdmitted;
+}
+
+NativeStatus NativeBinding::releaseClaim(NativeStatus status) noexcept {
+    if (!registry_->release(address_, patch_id_, kOwner)) {
+        quarantined_ = true;
+        return NativeStatus::Quarantined;
     }
-    if (!matchesFingerprint(observed, expected)) {
-        return NativeStatus::NotAdmitted;
-    }
-    expected_ = expected;
-    admitted_ = true;
     installed_ = false;
     memory_ = nullptr;
-    return NativeStatus::Ok;
+    registry_ = nullptr;
+    return status;
 }
 
 NativeStatus NativeBinding::install(NativeMemory& memory, PatchRegistry& registry,
                                    const NativeSite& site) noexcept {
-    if (!admitted_) {
-        return NativeStatus::NotAdmitted;
-    }
-    if (installed_) {
-        return NativeStatus::OwnershipConflict; // one site per binding
-    }
+    if (quarantined_) return NativeStatus::Quarantined;
+    if (installed_ || busy_) return NativeStatus::OwnershipConflict;
+    if (!admitted_) return NativeStatus::NotAdmitted;
     if (site.address == 0 || site.length == 0 || site.length > kMaxPatchBytes ||
-        site.expected == nullptr || site.replacement == nullptr ||
-        site.patch_id == nullptr || site.patch_id[0] == '\0') {
+        site.expected == nullptr || site.replacement == nullptr || site.patch_id == nullptr) {
         return NativeStatus::InvalidSite;
     }
+    const std::string_view id(site.patch_id);
+    if (id.empty() || id.size() >= sizeof(patch_id_)) return NativeStatus::InvalidSite;
 
-    if (registry.reserve(site.address, site.length, site.patch_id, "VanillaCorePlus") !=
-        ClaimResult::Reserved) {
+    const BindingOperation operation(busy_);
+    if (registry.reserve(site.address, site.length, id, kOwner) != ClaimResult::Reserved) {
         return NativeStatus::OwnershipConflict;
     }
 
-    std::uint8_t current[kMaxPatchBytes]{};
-    if (!memory.read(site.address, current, site.length)) {
-        registry.release(site.address, site.patch_id, kOwner);
-        return NativeStatus::ReadFailed;
-    }
-    if (!sameBytes(current, site.expected, site.length)) {
-        registry.release(site.address, site.patch_id, kOwner);
-        return NativeStatus::ExpectedBytesMismatch;
-    }
-
-    if (!memory.write(site.address, site.replacement, site.length)) {
-        registry.release(site.address, site.patch_id, kOwner);
-        return NativeStatus::WriteFailed;
-    }
-
-    std::memcpy(original_, current, site.length);
-    std::memcpy(&site_, &site, sizeof(site_));
-    memory_ = &memory;
+    address_ = site.address;
+    length_ = site.length;
+    std::memcpy(patch_id_, id.data(), id.size());
+    patch_id_[id.size()] = '\0';
+    std::memcpy(replacement_, site.replacement, length_);
     registry_ = &registry;
-    installed_ = true;
-    return NativeStatus::Ok;
+    memory_ = &memory;
+
+    if (!memory.read(address_, original_, length_)) return releaseClaim(NativeStatus::ReadFailed);
+    if (!sameBytes(original_, site.expected, length_)) {
+        return releaseClaim(NativeStatus::ExpectedBytesMismatch);
+    }
+    const bool wrote = memory.write(address_, replacement_, length_);
+    std::uint8_t observed[kMaxPatchBytes]{};
+    if (memory.read(address_, observed, length_)) {
+        if (wrote && sameBytes(observed, replacement_, length_)) {
+            installed_ = true;
+            return NativeStatus::Ok;
+        }
+        if (!wrote && sameBytes(observed, original_, length_)) {
+            return releaseClaim(NativeStatus::WriteFailed);
+        }
+    }
+    // Ownership cannot be established after a partial or unverified write.
+    // Keep the range reserved and never try to overwrite potentially foreign bytes.
+    quarantined_ = true;
+    return NativeStatus::Quarantined;
 }
 
 NativeStatus NativeBinding::uninstall(NativeMemory& memory) noexcept {
-    if (!installed_ || memory_ != &memory) {
-        return NativeStatus::NotInstalled;
-    }
+    if (quarantined_) return NativeStatus::Quarantined;
+    if (busy_) return NativeStatus::OwnershipConflict;
+    if (!installed_ || memory_ != &memory) return NativeStatus::NotInstalled;
 
+    const BindingOperation operation(busy_);
     std::uint8_t current[kMaxPatchBytes]{};
-    if (!memory.read(site_.address, current, site_.length)) {
-        return NativeStatus::ReadFailed;
-    }
-    // Never undo somebody else's change, even if it looks like a revert.
-    if (!sameBytes(current, site_.replacement, site_.length)) {
-        return NativeStatus::ForeignModification;
-    }
-    if (!memory.write(site_.address, original_, site_.length)) {
-        return NativeStatus::WriteFailed;
-    }
+    if (!memory.read(address_, current, length_)) return NativeStatus::ReadFailed;
+    if (!sameBytes(current, replacement_, length_)) return NativeStatus::ForeignModification;
 
-    installed_ = false;
-    memory_ = nullptr;
-    if (registry_ != nullptr) {
-        registry_->release(site_.address, site_.patch_id, kOwner);
-        registry_ = nullptr;
+    const bool wrote = memory.write(address_, original_, length_);
+    if (memory.read(address_, current, length_)) {
+        if (wrote && sameBytes(current, original_, length_)) return releaseClaim(NativeStatus::Ok);
+        if (!wrote && sameBytes(current, replacement_, length_)) return NativeStatus::WriteFailed;
     }
-    return NativeStatus::Ok;
+    quarantined_ = true;
+    return NativeStatus::Quarantined;
 }
 
 } // namespace vcp

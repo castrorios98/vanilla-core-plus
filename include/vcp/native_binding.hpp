@@ -45,6 +45,7 @@ enum class NativeStatus : std::uint8_t {
     ReadFailed,
     // Bytes changed after install; rollback refuses to clobber them.
     ForeignModification,
+    Quarantined,
 };
 
 // Minimal abstract view of process memory. The tests use a synthetic buffer; a
@@ -61,6 +62,14 @@ public:
 
 class NativeBinding {
 public:
+    NativeBinding() = default;
+    NativeBinding(const NativeBinding&) = delete;
+    NativeBinding& operator=(const NativeBinding&) = delete;
+    NativeBinding(NativeBinding&&) = delete;
+    NativeBinding& operator=(NativeBinding&&) = delete;
+
+    // Calls and provider lifetime are managed by one host thread. The registry
+    // must outlive the binding and every terminal claim.
     // Admission needs an accredited profile with a non-zero id and an observed
     // fingerprint that matches the expected build exactly.
     NativeStatus admit(const SupportedBuild& expected,
@@ -69,7 +78,7 @@ public:
     bool admitted() const noexcept { return admitted_; }
 
     // Validates the site, reserves ownership, verifies expected bytes, writes
-    // the replacement. Any failure leaves memory untouched.
+    // and verifies the replacement. An uncertain write retains the claim.
     NativeStatus install(NativeMemory& memory, PatchRegistry& registry,
                          const NativeSite& site) noexcept;
 
@@ -78,18 +87,24 @@ public:
     NativeStatus uninstall(NativeMemory& memory) noexcept;
 
     bool installed() const noexcept { return installed_; }
-    const char* patchId() const noexcept { return site_.patch_id; }
-    std::uintptr_t address() const noexcept { return site_.address; }
-    std::size_t length() const noexcept { return site_.length; }
+    bool quarantined() const noexcept { return quarantined_; }
+    const char* patchId() const noexcept { return patch_id_[0] == 0 ? nullptr : patch_id_; }
+    std::uintptr_t address() const noexcept { return address_; }
+    std::size_t length() const noexcept { return length_; }
 
 private:
-    SupportedBuild expected_{};
-    NativeSite site_{};
+    NativeStatus releaseClaim(NativeStatus status) noexcept;
+    std::uintptr_t address_{0};
+    std::size_t length_{0};
+    char patch_id_[64]{};
+    std::uint8_t replacement_[kMaxPatchBytes]{};
     std::uint8_t original_[kMaxPatchBytes]{};
     NativeMemory* memory_{nullptr};
     PatchRegistry* registry_{nullptr};
     bool admitted_{false};
     bool installed_{false};
+    bool busy_{false};
+    bool quarantined_{false};
 };
 
 } // namespace vcp
