@@ -2,9 +2,11 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <future>
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using vcp::PoolExpansion;
@@ -34,6 +36,7 @@ struct FakeMemory {
     std::size_t write_count = 0;
 
     bool lease_held = false;
+    int release_attempts = 0;
     std::uint64_t lease_token = 0;
     bool storage_freed = false;
     bool registration_rolled_back = false;
@@ -339,7 +342,7 @@ static void testRollbackFailureQuarantines_real() {
     CHECK_EQ(res.status, PoolExpandStatus::RollbackFailedQuarantined);
     CHECK_EQ(res.state, PoolExpansionState::Quarantined);
     CHECK(res.quarantine_retained);
-    CHECK(!m.lease_held); // lease released
+    CHECK(m.lease_held);
     CHECK(!m.storage_freed); // storage retained/quarantined
     CHECK(!m.registration_committed);
 }
@@ -424,7 +427,7 @@ static void testExceptionDuringWriteFailsClosed() {
     CHECK_EQ(res.status, PoolExpandStatus::RollbackFailedQuarantined);
     CHECK_EQ(res.state, PoolExpansionState::Quarantined);
     CHECK(res.quarantine_retained);
-    CHECK(!m.lease_held);
+    CHECK(m.lease_held);
     CHECK(!m.storage_freed);      // retained/quarantined
     CHECK(!m.registration_committed);
 }
@@ -445,9 +448,9 @@ static void testExceptionDuringAllocFailsClosed() {
     cb.allocate_storage = cbAllocThrow;
     PoolExpansion tx;
     auto res = tx.execute(makeReq(), patches, cb);
-    CHECK_EQ(res.status, PoolExpandStatus::AllocationFailed);
-    CHECK_EQ(res.state, PoolExpansionState::RolledBack);
-    CHECK(!m.lease_held);
+    CHECK_EQ(res.status, PoolExpandStatus::RollbackFailedQuarantined);
+    CHECK_EQ(res.state, PoolExpansionState::Quarantined);
+    CHECK(m.lease_held);
     CHECK(m.allocs.empty());
 }
 
@@ -457,10 +460,10 @@ static void testExceptionDuringPreRegFailsClosed() {
     cb.pre_register_expansion = cbPreRegThrow;
     PoolExpansion tx;
     auto res = tx.execute(makeReq(), patches, cb);
-    CHECK_EQ(res.status, PoolExpandStatus::PreRegistrationFailed);
-    CHECK_EQ(res.state, PoolExpansionState::RolledBack);
-    CHECK(!m.lease_held);
-    CHECK(m.storage_freed);
+    CHECK_EQ(res.status, PoolExpandStatus::RollbackFailedQuarantined);
+    CHECK_EQ(res.state, PoolExpansionState::Quarantined);
+    CHECK(m.lease_held);
+    CHECK(!m.storage_freed);
 }
 
 static void testExceptionDuringCommitQuarantines() {
@@ -473,7 +476,7 @@ static void testExceptionDuringCommitQuarantines() {
     CHECK_EQ(res.status, PoolExpandStatus::RollbackFailedQuarantined);
     CHECK_EQ(res.state, PoolExpansionState::Quarantined);
     CHECK(res.quarantine_retained);
-    CHECK(!m.lease_held);
+    CHECK(m.lease_held);
     CHECK(!m.storage_freed);
     CHECK(!m.registration_committed);
 }
@@ -502,32 +505,155 @@ static void testPreRegistrationFailureRollsBack() {
     CHECK_EQ(m.bytes[0x1000], 0xAA);
 }
 
+
+void testReleaseQuarantine(bool publication) {
+    FakeMemory m;
+    const auto patches = makePatches();
+    seedMemory(m, patches);
+    m.fail_allocate = !publication;
+    auto cb = makeCb(m);
+    cb.release_reader_exclusion = [](std::uint32_t, std::uint64_t, void* ctx) {
+        ++static_cast<FakeMemory*>(ctx)->release_attempts;
+        return false;
+    };
+    {
+        PoolExpansion tx;
+        const auto result = tx.execute(makeReq(), patches, cb);
+        CHECK_EQ(result.status, PoolExpandStatus::RollbackFailedQuarantined);
+        CHECK_EQ(result.registration_committed, publication);
+        CHECK_EQ(tx.execute(makeReq(), patches, cb).status, PoolExpandStatus::RollbackFailedQuarantined);
+    }
+    PoolExpansion fresh;
+    auto other = makeReq();
+    ++other.pool_id;
+    CHECK_EQ(fresh.execute(other, patches, cb).status, PoolExpandStatus::RollbackFailedQuarantined);
+    CHECK_EQ(fresh.execute(makeReq(), patches, cb).status, PoolExpandStatus::RollbackFailedQuarantined);
+    CHECK(m.lease_held);
+    CHECK_EQ(m.release_attempts, 1);
+    CHECK(!m.storage_freed);
+    CHECK(!PoolExpansion::sealForShutdown());
+}
+
+void testCleanupQuarantine(bool registration) {
+    FakeMemory m;
+    const auto patches = makePatches();
+    seedMemory(m, patches);
+    m.fail_read = true;
+    auto cb = makeCb(m);
+    if (registration) {
+        cb.rollback_registration = [](std::uint32_t, std::uint64_t, void*) {
+            throw std::runtime_error("ambiguous registration rollback");
+        };
+    } else {
+        cb.free_storage = [](std::uint64_t, void*) {
+            throw std::runtime_error("ambiguous storage free");
+        };
+    }
+    PoolExpansion tx;
+    CHECK_EQ(tx.execute(makeReq(), patches, cb).status, PoolExpandStatus::RollbackFailedQuarantined);
+    CHECK(m.lease_held);
+    CHECK_EQ(m.registration_rolled_back, !registration);
+    CHECK(!m.storage_freed);
+    CHECK_EQ(m.write_count, std::size_t{0});
+}
+
+void testReservationExhausted() {
+    for (std::size_t i = 0; i <= PoolExpansion::kQuarantineSlots; ++i) {
+        FakeMemory m;
+        auto patches = makePatches();
+        for (auto& patch : patches) patch.address += i * 0x10000u;
+        seedMemory(m, patches);
+        auto request = makeReq();
+        request.pool_id += static_cast<std::uint32_t>(i);
+        auto cb = makeCb(m);
+        cb.commit_registration = cbCommitThrow;
+        PoolExpansion tx;
+        const auto result = tx.execute(request, patches, cb);
+        if (i < PoolExpansion::kQuarantineSlots) {
+            CHECK_EQ(result.status, PoolExpandStatus::RollbackFailedQuarantined);
+            CHECK(m.lease_held);
+        } else {
+            CHECK_EQ(result.status, PoolExpandStatus::QuarantineCapacityExceeded);
+            CHECK(!m.lease_held);
+            CHECK(m.allocs.empty());
+            CHECK_EQ(m.write_count, std::size_t{0});
+        }
+    }
+}
+
+void testShutdownDuringExecute() {
+    struct Context {
+        FakeMemory memory;
+        PoolExpansion tx;
+        std::promise<void> entered;
+        std::promise<void> proceed;
+        std::future<void> resume{proceed.get_future()};
+    } context;
+    const auto patches = makePatches();
+    seedMemory(context.memory, patches);
+    auto cb = makeCb(context.memory);
+    cb.acquire_reader_exclusion = [](std::uint32_t, std::uint64_t&, void* ctx) {
+        auto& active = *static_cast<Context*>(ctx);
+        const auto nested = active.tx.execute(makeReq(), makePatches(), makeCb(active.memory));
+        CHECK_EQ(nested.status, PoolExpandStatus::Busy);
+        active.entered.set_value();
+        active.resume.wait();
+        return false;
+    };
+    cb.ctx = &context;
+    vcp::PoolExpansionResult result;
+    auto entered = context.entered.get_future();
+    std::thread work([&] { result = context.tx.execute(makeReq(), patches, cb); });
+    entered.wait();
+    const bool may_unload = PoolExpansion::sealForShutdown();
+    PoolExpansion other;
+    const auto rejected = other.execute(makeReq(), patches, makeCb(context.memory));
+    context.proceed.set_value();
+    work.join();
+
+    CHECK(!may_unload);
+    CHECK_EQ(rejected.status, PoolExpandStatus::Shutdown);
+    CHECK_EQ(result.status, PoolExpandStatus::ReaderExclusionFailed);
+    CHECK(PoolExpansion::sealForShutdown());
+    CHECK_EQ(other.execute(makeReq(), patches, makeCb(context.memory)).status, PoolExpandStatus::Shutdown);
+    CHECK(context.memory.allocs.empty());
+}
+
 } // namespace
 
-int main() {
-    testSuccess();
-    testBudgetReject();
-    testAlignmentReject();
-    testOverflowReject();
-    testAlreadyExpanded();
-    testReaderExclusionFailure();
-    testAllocationFailure();
-    testSnapshotMismatch();
-    testWriteFailureRollsBack();
-    testPartialWriteFailureRollsBack();
-    testVerificationFailureRollsBack_real();
-    testRollbackFailureQuarantines_real();
-    testCommitRegistrationFailureRollsBack();
-    testOverlapRejected();
-    testMaxIndexPolicy();
-    testReaderLeaseHeldDuringCallbacks();
-    testExceptionDuringWriteFailsClosed();
-    testExceptionDuringAllocFailsClosed();
-    testExceptionDuringPreRegFailsClosed();
-    testExceptionDuringCommitQuarantines();
-    testZeroAlignmentMeansOne();
-    testRejectsNoPatches();
-    testPreRegistrationFailureRollsBack();
+int main(int argc, char** argv) {
+    const std::string mode = argc > 1 ? argv[1] : "";
+    if (mode == "rollback") testRollbackFailureQuarantines_real();
+    else if (mode == "write-throw") testExceptionDuringWriteFailsClosed();
+    else if (mode == "allocate-throw") testExceptionDuringAllocFailsClosed();
+    else if (mode == "register-throw") testExceptionDuringPreRegFailsClosed();
+    else if (mode == "commit-throw") testExceptionDuringCommitQuarantines();
+    else if (mode == "release-before-publication") testReleaseQuarantine(false);
+    else if (mode == "release-after-publication") testReleaseQuarantine(true);
+    else if (mode == "registration-cleanup") testCleanupQuarantine(true);
+    else if (mode == "storage-cleanup") testCleanupQuarantine(false);
+    else if (mode == "reservation-exhausted") testReservationExhausted();
+    else if (mode == "shutdown-during-execute") testShutdownDuringExecute();
+    else if (mode.empty()) {
+        testSuccess();
+        testBudgetReject();
+        testAlignmentReject();
+        testOverflowReject();
+        testAlreadyExpanded();
+        testReaderExclusionFailure();
+        testAllocationFailure();
+        testSnapshotMismatch();
+        testWriteFailureRollsBack();
+        testPartialWriteFailureRollsBack();
+        testVerificationFailureRollsBack_real();
+        testCommitRegistrationFailureRollsBack();
+        testOverlapRejected();
+        testMaxIndexPolicy();
+        testReaderLeaseHeldDuringCallbacks();
+        testZeroAlignmentMeansOne();
+        testRejectsNoPatches();
+        testPreRegistrationFailureRollsBack();
+    } else return 2;
 
     if (g_fail == 0) {
         std::printf("pool_expansion_tests: OK\n");

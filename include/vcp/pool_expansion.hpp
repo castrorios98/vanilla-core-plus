@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -27,6 +28,9 @@ enum class PoolExpandStatus : std::uint8_t {
     VerificationFailed,
     RollbackFailedQuarantined,
     InternalError,
+    Busy,
+    Shutdown,
+    QuarantineCapacityExceeded,
 };
 
 struct PoolExpansionRequest {
@@ -49,7 +53,7 @@ struct PoolPatchJournalEntry {
     std::uint64_t address = 0;
     std::vector<std::uint8_t> original;
     std::vector<std::uint8_t> written;
-    bool written_ok = false;
+    bool written_ok = false; // write attempted, including a possible partial write
 };
 
 enum class PoolExpansionState : std::uint8_t {
@@ -64,11 +68,14 @@ enum class PoolExpansionState : std::uint8_t {
     Quarantined,
 };
 
-// Callbacks supplied by the adapter/test harness. They must be deterministic.
-// Returning false fails closed.
+// Synchronous host callbacks. A false acquire, allocate, pre-register or commit
+// guarantees no change. A false release must leave exclusion intact. Throwing
+// from these callbacks makes ownership uncertain. The host must keep uncertain
+// resources and the exclusion provider alive for the process lifetime. The
+// portable contract does not pin DLLs.
 struct PoolExpansionCallbacks {
     // Acquire non-revocable exclusion for the whole transaction. Token is
-    // released by release_reader_exclusion when the transaction ends.
+    // released only after a verified rollback or successful publication.
     bool (*acquire_reader_exclusion)(std::uint32_t pool_id, std::uint64_t& token, void* ctx) = nullptr;
     bool (*release_reader_exclusion)(std::uint32_t pool_id, std::uint64_t token, void* ctx) = nullptr;
 
@@ -110,15 +117,23 @@ public:
     PoolExpansion& operator=(const PoolExpansion&) = delete;
     PoolExpansion(PoolExpansion&&) = delete;
     PoolExpansion& operator=(PoolExpansion&&) = delete;
-    ~PoolExpansion();
+    ~PoolExpansion() = default;
 
     PoolExpansionResult execute(const PoolExpansionRequest& request,
                                 const std::vector<PoolPatch>& patches,
                                 const PoolExpansionCallbacks& cb);
 
-    PoolExpansionState state() const noexcept { return state_; }
-    std::uint32_t expandedPoolId() const noexcept { return pool_id_; }
-    bool hasQuarantine() const noexcept { return state_ == PoolExpansionState::Quarantined; }
+// Seal admission before logical shutdown. Returns false while work is in
+    // flight or a terminal record exists. There is no reopening operation.
+    // Callers must join all users before destroying a handle.
+    static bool sealForShutdown() noexcept;
+    static constexpr std::size_t kQuarantineSlots = 16;
+    static constexpr std::size_t kMaxPatches = 64;
+    static constexpr std::size_t kMaxJournalBytes = 64 * 1024;
+
+    PoolExpansionState state() const noexcept { return state_.load(); }
+    std::uint32_t expandedPoolId() const noexcept { return pool_id_.load(); }
+    bool hasQuarantine() const noexcept { return state() == PoolExpansionState::Quarantined; }
 
 private:
     PoolExpandStatus validateRequest(const PoolExpansionRequest& request,
@@ -126,19 +141,8 @@ private:
                                      std::uint64_t& old_bytes,
                                      std::uint64_t& new_bytes) const;
 
-    bool acquireLease(const PoolExpansionCallbacks& cb);
-    void releaseLease(const PoolExpansionCallbacks& cb) noexcept;
-    void cleanupAfterFailure(const PoolExpansionCallbacks& cb, bool keep_storage_quarantined) noexcept;
-    bool rollbackWrites(const PoolExpansionCallbacks& cb, const std::vector<PoolPatchJournalEntry>& journal) noexcept;
-
-    PoolExpansionState state_ = PoolExpansionState::Idle;
-    std::uint32_t pool_id_ = 0;
-    bool has_lease_ = false;
-    std::uint64_t lease_token_ = 0;
-    bool has_storage_ = false;
-    std::uint64_t storage_handle_ = 0;
-    bool has_registration_ = false;
-    std::uint64_t reg_token_ = 0;
+    std::atomic<PoolExpansionState> state_{PoolExpansionState::Idle};
+    std::atomic<std::uint32_t> pool_id_{0};
 };
 
 } // namespace vcp

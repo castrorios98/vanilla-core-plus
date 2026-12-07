@@ -1,6 +1,9 @@
 #include "vcp/pool_expansion.hpp"
 
+#include <algorithm>
+#include <array>
 #include <limits>
+#include <utility>
 
 namespace vcp {
 namespace {
@@ -27,18 +30,92 @@ bool validCallbacks(const PoolExpansionCallbacks& cb) {
            cb.commit_registration && cb.read_bytes && cb.write_bytes;
 }
 
+
+constexpr unsigned kBusy = 1;
+constexpr unsigned kSealed = 2;
+constexpr unsigned kUncertain = 4;
+std::atomic<unsigned> lifecycle{0};
+
+struct TerminalRecord {
+    std::uint32_t pool = 0;
+    std::uint64_t lease = 0;
+    std::uint64_t storage = 0;
+    std::uint64_t registration = 0;
+    bool registration_committed = false;
+    std::vector<PoolPatchJournalEntry> journal;
+};
+
+// This host-only registry lives outside individual transaction handles.
+// Entries are accessed only while the process-wide transaction is reserved.
+std::array<TerminalRecord, PoolExpansion::kQuarantineSlots> terminal_records;
+
+struct TransactionReservation {
+    ~TransactionReservation() { lifecycle.fetch_and(~kBusy); }
+};
+
+bool overlapsAttempt(const TerminalRecord& record, const std::vector<PoolPatch>& patches) noexcept {
+    for (const auto& entry : record.journal) {
+        // A registration/publication failure can affect the entire submitted plan.
+        const auto end = entry.address + entry.original.size();
+        for (const auto& patch : patches) {
+            if (patch.address < end && entry.address < patch.address + patch.expected_original.size()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool releaseLease(TerminalRecord& record, const PoolExpansionCallbacks& cb) noexcept {
+    try {
+        if (!cb.release_reader_exclusion(record.pool, record.lease, cb.ctx)) return false;
+        record.lease = 0;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool cleanup(TerminalRecord& record, const PoolExpansionCallbacks& cb) noexcept {
+    try {
+        if (record.registration != 0) {
+            cb.rollback_registration(record.pool, record.registration, cb.ctx);
+            record.registration = 0;
+        }
+        if (record.storage != 0) {
+            cb.free_storage(record.storage, cb.ctx);
+            record.storage = 0;
+        }
+    } catch (...) {
+        // A failing callback may have acted. Preserve the record and stop here.
+        return false;
+    }
+    return releaseLease(record, cb);
+}
+
+bool rollbackWrites(TerminalRecord& record, std::vector<std::uint8_t>& scratch,
+                    const PoolExpansionCallbacks& cb) noexcept {
+    try {
+        for (auto it = record.journal.rbegin(); it != record.journal.rend(); ++it) {
+            const auto& entry = *it;
+            if (!entry.written_ok) continue;
+            const auto bytes = entry.original.size();
+            if (!cb.write_bytes(entry.address, entry.original.data(), bytes, cb.ctx) ||
+                !cb.read_bytes(entry.address, scratch.data(), bytes, cb.ctx) ||
+                !std::equal(entry.original.begin(), entry.original.end(), scratch.begin())) {
+                return false;
+            }
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 } // namespace
 
-PoolExpansion::~PoolExpansion() {
-    // Destructor cannot report status. If we still own resources, keep them
-    // quarantined rather than releasing potentially-published memory.
-    if (state_ == PoolExpansionState::Quarantined) return;
-    if (state_ == PoolExpansionState::Committed || state_ == PoolExpansionState::RolledBack ||
-        state_ == PoolExpansionState::Idle) {
-        return;
-    }
-    // Unexpected destruction mid-transaction: do not free storage/registration.
-    state_ = PoolExpansionState::Quarantined;
+bool PoolExpansion::sealForShutdown() noexcept {
+    return (lifecycle.fetch_or(kSealed) & (kBusy | kUncertain)) == 0;
 }
 
 PoolExpandStatus PoolExpansion::validateRequest(const PoolExpansionRequest& request,
@@ -70,12 +147,17 @@ PoolExpandStatus PoolExpansion::validateRequest(const PoolExpansionRequest& requ
     if (new_bytes > request.memory_budget_bytes) return PoolExpandStatus::BudgetExceeded;
 
     // Patches must be non-empty, unique, non-overlapping, and have matching sizes.
-    if (patches.empty()) return PoolExpandStatus::InvalidRequest;
+    if (patches.empty() || patches.size() > kMaxPatches) return PoolExpandStatus::InvalidRequest;
+    std::size_t journal_bytes = 0;
     for (std::size_t i = 0; i < patches.size(); ++i) {
         const auto& p = patches[i];
         if (p.expected_original.empty() || p.expected_original.size() != p.replacement.size()) {
             return PoolExpandStatus::InvalidRequest;
         }
+        if (p.expected_original.size() > kMaxJournalBytes - journal_bytes) {
+            return PoolExpandStatus::InvalidRequest;
+        }
+        journal_bytes += p.expected_original.size();
         std::uint64_t end = 0;
         if (addOverflow(p.address, static_cast<std::uint64_t>(p.expected_original.size()), end)) {
             return PoolExpandStatus::ArithmeticOverflow;
@@ -93,347 +175,158 @@ PoolExpandStatus PoolExpansion::validateRequest(const PoolExpansionRequest& requ
     return PoolExpandStatus::Ok;
 }
 
-bool PoolExpansion::acquireLease(const PoolExpansionCallbacks& cb) {
-    std::uint64_t token = 0;
-    if (!cb.acquire_reader_exclusion(pool_id_, token, cb.ctx)) return false;
-    has_lease_ = true;
-    lease_token_ = token;
-    state_ = PoolExpansionState::ReadersExcluded;
-    return true;
-}
-
-void PoolExpansion::releaseLease(const PoolExpansionCallbacks& cb) noexcept {
-    if (!has_lease_) return;
-    try {
-        cb.release_reader_exclusion(pool_id_, lease_token_, cb.ctx);
-        has_lease_ = false;
-        lease_token_ = 0;
-    } catch (...) {
-        // Cannot safely release; keep token marked as held and quarantine by caller.
-        // Leave has_lease_ true so destructor/caller knows it was not cleanly released.
-    }
-}
-
-bool PoolExpansion::rollbackWrites(const PoolExpansionCallbacks& cb,
-                                   const std::vector<PoolPatchJournalEntry>& journal) noexcept {
-    // Restore in reverse order. Verify after each write.
-    try {
-        for (std::size_t i = journal.size(); i > 0; --i) {
-            const auto& e = journal[i - 1];
-            if (!e.written_ok) continue;
-            if (!cb.write_bytes(e.address, e.original.data(), e.original.size(), cb.ctx)) return false;
-            std::vector<std::uint8_t> verify(e.original.size(), 0);
-            if (!cb.read_bytes(e.address, verify.data(), verify.size(), cb.ctx)) return false;
-            if (verify != e.original) return false;
-        }
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-
-void PoolExpansion::cleanupAfterFailure(const PoolExpansionCallbacks& cb,
-                                        bool keep_storage_quarantined) noexcept {
-    if (has_registration_) {
-        try {
-            cb.rollback_registration(pool_id_, reg_token_, cb.ctx);
-        } catch (...) {
-            // Best effort: keep registration marked; caller should quarantine.
-        }
-        has_registration_ = false;
-        reg_token_ = 0;
-    }
-    if (has_storage_ && !keep_storage_quarantined) {
-        try {
-            cb.free_storage(storage_handle_, cb.ctx);
-        } catch (...) {
-            // If free throws, keep handle marked to avoid reuse.
-            has_storage_ = true;
-            releaseLease(cb);
-            return;
-        }
-        has_storage_ = false;
-        storage_handle_ = 0;
-    }
-    // Keep lease until the very end (it was held for the whole transaction).
-    releaseLease(cb);
-}
 
 PoolExpansionResult PoolExpansion::execute(const PoolExpansionRequest& request,
                                            const std::vector<PoolPatch>& patches,
                                            const PoolExpansionCallbacks& cb) {
     PoolExpansionResult result;
-    result.state = state_;
+    result.state = state();
 
-    if (state_ == PoolExpansionState::Quarantined) {
+    auto flags = lifecycle.load();
+    if ((flags & (kSealed | kBusy)) != 0 ||
+        !lifecycle.compare_exchange_strong(flags, flags | kBusy)) {
+        result.status = (flags & kSealed) != 0 ? PoolExpandStatus::Shutdown : PoolExpandStatus::Busy;
+        return result;
+    }
+    const TransactionReservation reservation;
+    result.state = state();
+    if (result.state == PoolExpansionState::Quarantined) {
         result.status = PoolExpandStatus::RollbackFailedQuarantined;
         result.quarantine_retained = true;
         return result;
     }
-    if (state_ == PoolExpansionState::Committed || state_ == PoolExpansionState::Allocated ||
-        state_ == PoolExpansionState::PreRegistered || state_ == PoolExpansionState::Snapshotted ||
-        state_ == PoolExpansionState::Patched || state_ == PoolExpansionState::ReadersExcluded) {
+    if (result.state == PoolExpansionState::Committed) {
         result.status = PoolExpandStatus::AlreadyExpanded;
         return result;
     }
-    // RolledBack/Idle: allow a fresh transaction only if no pool was ever committed.
-    if (pool_id_ != 0 && state_ == PoolExpansionState::RolledBack) {
-        // Same object previously rolled back for a pool; require a fresh object for clarity.
-        result.status = PoolExpandStatus::InvalidRequest;
-        return result;
+    if (result.state == PoolExpansionState::RolledBack || !validCallbacks(cb)) return result;
+    result.status = validateRequest(request, patches, result.old_capacity_bytes, result.requested_bytes);
+    if (result.status != PoolExpandStatus::Ok) return result;
+
+    TerminalRecord* reserved = nullptr;
+    for (auto& record : terminal_records) {
+        if (record.pool == 0) {
+            if (!reserved) reserved = &record;
+        } else if (record.pool == request.pool_id || overlapsAttempt(record, patches)) {
+            result.status = PoolExpandStatus::RollbackFailedQuarantined;
+            result.state = PoolExpansionState::Quarantined;
+            result.quarantine_retained = true;
+            return result;
+        }
     }
-    if (!validCallbacks(cb)) {
-        result.status = PoolExpandStatus::InvalidRequest;
+    if (!reserved) {
+        result.status = PoolExpandStatus::QuarantineCapacityExceeded;
         return result;
     }
 
-    std::uint64_t old_bytes = 0;
-    std::uint64_t new_bytes = 0;
-    const auto vr = validateRequest(request, patches, old_bytes, new_bytes);
-    if (vr != PoolExpandStatus::Ok) {
-        result.status = vr;
-        result.old_capacity_bytes = old_bytes;
-        result.requested_bytes = new_bytes;
+    TerminalRecord record;
+    record.pool = request.pool_id;
+    std::vector<std::uint8_t> scratch;
+    try {
+        record.journal.reserve(patches.size());
+        std::size_t max_bytes = 0;
+        for (const auto& patch : patches) {
+            record.journal.push_back({patch.address, patch.expected_original, patch.replacement, false});
+            max_bytes = (std::max)(max_bytes, patch.expected_original.size());
+        }
+        result.journal = record.journal;
+        scratch.resize(max_bytes);
+    } catch (...) {
+        result.status = PoolExpandStatus::InternalError;
         return result;
     }
 
     pool_id_ = request.pool_id;
-    result.old_capacity_bytes = old_bytes;
-    result.requested_bytes = new_bytes;
+    auto finish = [&](PoolExpandStatus status, PoolExpansionState next) {
+        state_ = next;
+        result.state = next;
+        result.status = status;
+        return std::move(result);
+    };
+    auto quarantine = [&] {
+        *reserved = std::move(record);
+        lifecycle.fetch_or(kUncertain);
+        result.quarantine_retained = true;
+        return finish(PoolExpandStatus::RollbackFailedQuarantined, PoolExpansionState::Quarantined);
+    };
+    auto fail = [&](PoolExpandStatus status) {
+        if (!rollbackWrites(record, scratch, cb) || !cleanup(record, cb)) return quarantine();
+        return finish(status, PoolExpansionState::RolledBack);
+    };
 
-    std::vector<PoolPatchJournalEntry> journal;
     try {
-        // 1) Reader exclusion for the whole transaction.
-        if (!acquireLease(cb)) {
-            result.status = PoolExpandStatus::ReaderExclusionFailed;
-            result.state = state_;
-            return result;
+        if (!cb.acquire_reader_exclusion(record.pool, record.lease, cb.ctx)) {
+            if (record.lease != 0) return quarantine();
+            return finish(PoolExpandStatus::ReaderExclusionFailed, PoolExpansionState::Idle);
         }
-
-        // 2) Allocate new storage before touching live bytes.
-        std::uint64_t storage = 0;
-        const std::uint64_t align = request.alignment == 0 ? 1 : request.alignment;
-        bool alloc_ok = false;
-        try {
-            alloc_ok = cb.allocate_storage(new_bytes, align, storage, cb.ctx) && storage != 0;
-        } catch (...) {
-            alloc_ok = false;
+        state_ = PoolExpansionState::ReadersExcluded;
+        const auto alignment = request.alignment == 0 ? 1 : request.alignment;
+        if (!cb.allocate_storage(result.requested_bytes, alignment, record.storage, cb.ctx)) {
+            if (record.storage != 0) return quarantine();
+            return fail(PoolExpandStatus::AllocationFailed);
         }
-        if (!alloc_ok) {
-            cleanupAfterFailure(cb, false);
-            state_ = PoolExpansionState::RolledBack;
-            result.status = PoolExpandStatus::AllocationFailed;
-            result.state = state_;
-            return result;
-        }
-        has_storage_ = true;
-        storage_handle_ = storage;
-        result.storage_handle = storage;
+        if (record.storage == 0) return quarantine();
+        result.storage_handle = record.storage;
         state_ = PoolExpansionState::Allocated;
-
-        // 3) Pre-register ownership before publication. This must be reversible.
-        std::uint64_t reg = 0;
-        bool prereg_ok = false;
-        try {
-            prereg_ok = cb.pre_register_expansion(pool_id_, storage_handle_, new_bytes, reg, cb.ctx) && reg != 0;
-        } catch (...) {
-            prereg_ok = false;
+        if (!cb.pre_register_expansion(record.pool, record.storage, result.requested_bytes,
+                                       record.registration, cb.ctx)) {
+            if (record.registration != 0) return quarantine();
+            return fail(PoolExpandStatus::PreRegistrationFailed);
         }
-        if (!prereg_ok) {
-            cleanupAfterFailure(cb, false);
-            state_ = PoolExpansionState::RolledBack;
-            result.status = PoolExpandStatus::PreRegistrationFailed;
-            result.state = state_;
-            return result;
-        }
-        has_registration_ = true;
-        reg_token_ = reg;
+        if (record.registration == 0) return quarantine();
         state_ = PoolExpansionState::PreRegistered;
-
-        // 4) Snapshot and verify expected original bytes before any write.
-        journal.reserve(patches.size());
-        for (const auto& p : patches) {
-            PoolPatchJournalEntry entry;
-            entry.address = p.address;
-            entry.original.assign(p.expected_original.size(), 0);
-            bool read_ok = false;
-            try {
-                read_ok = cb.read_bytes(p.address, entry.original.data(), entry.original.size(), cb.ctx);
-            } catch (...) {
-                read_ok = false;
-            }
-            if (!read_ok) {
-                cleanupAfterFailure(cb, false);
-                state_ = PoolExpansionState::RolledBack;
-                result.status = PoolExpandStatus::SnapshotFailed;
-                result.state = state_;
-                return result;
-            }
-            if (entry.original != p.expected_original) {
-                cleanupAfterFailure(cb, false);
-                state_ = PoolExpansionState::RolledBack;
-                result.status = PoolExpandStatus::PatchConflict;
-                result.state = state_;
-                return result;
-            }
-            entry.written = p.replacement;
-            entry.written_ok = false;
-            journal.push_back(entry);
-        }
-        state_ = PoolExpansionState::Snapshotted;
-
-        // 5) Apply patches with local journal. Any failure rolls back written bytes.
-        for (std::size_t i = 0; i < patches.size(); ++i) {
-            const auto& p = patches[i];
-            bool wrote = false;
-            try {
-                wrote = cb.write_bytes(p.address, p.replacement.data(), p.replacement.size(), cb.ctx);
-            } catch (...) {
-                // Treat as partial write failure: mark and attempt rollback.
-                wrote = false;
-            }
-            if (!wrote) {
-                // Write may be partial: mark as written_ok so rollback attempts restore.
-                journal[i].written_ok = true;
-                const bool rolled = rollbackWrites(cb, journal);
-                result.journal = journal;
-                result.patches_applied = i;
-                if (!rolled) {
-                    // Quarantine: never free storage, never commit registration.
-                    // Retain resources and reader exclusion on uncertain state.
-                    state_ = PoolExpansionState::Quarantined;
-                    result.status = PoolExpandStatus::RollbackFailedQuarantined;
-                    result.state = state_;
-                    result.quarantine_retained = true;
-                    return result;
-                }
-                cleanupAfterFailure(cb, false);
-                state_ = PoolExpansionState::RolledBack;
-                result.status = PoolExpandStatus::WriteFailed;
-                result.state = state_;
-                return result;
-            }
-            journal[i].written_ok = true;
-            std::vector<std::uint8_t> verify(p.replacement.size(), 0);
-            bool verify_ok = false;
-            try {
-                verify_ok = cb.read_bytes(p.address, verify.data(), verify.size(), cb.ctx) && verify == p.replacement;
-            } catch (...) {
-                verify_ok = false;
-            }
-            if (!verify_ok) {
-                // The write may be partial; attempt rollback.
-                const bool rolled = rollbackWrites(cb, journal);
-                result.journal = journal;
-                result.patches_applied = i + 1;
-                if (!rolled) {
-                    // Retain resources and reader exclusion on uncertain state.
-                    state_ = PoolExpansionState::Quarantined;
-                    result.status = PoolExpandStatus::RollbackFailedQuarantined;
-                    result.state = state_;
-                    result.quarantine_retained = true;
-                    return result;
-                }
-                cleanupAfterFailure(cb, false);
-                state_ = PoolExpansionState::RolledBack;
-                result.status = PoolExpandStatus::VerificationFailed;
-                result.state = state_;
-                return result;
-            }
-        }
-        state_ = PoolExpansionState::Patched;
-        result.journal = journal;
-        result.patches_applied = journal.size();
-
-        // 6) Commit registration (publication). If this fails, roll back bytes.
-        bool commit_ok = false;
-        bool commit_threw = false;
-        try {
-            commit_ok = cb.commit_registration(pool_id_, reg_token_, cb.ctx);
-        } catch (...) {
-            commit_ok = false;
-            commit_threw = true;
-        }
-        if (!commit_ok) {
-            if (commit_threw) {
-                // Commit callback threw: publication state unknown. Quarantine.
-                // Retain resources and reader exclusion on uncertain state.
-                state_ = PoolExpansionState::Quarantined;
-                result.status = PoolExpandStatus::RollbackFailedQuarantined;
-                result.state = state_;
-                result.quarantine_retained = true;
-                result.journal = journal;
-                result.patches_applied = journal.size();
-                return result;
-            }
-            const bool rolled = rollbackWrites(cb, journal);
-            result.patches_applied = journal.size();
-            if (!rolled) {
-                // Retain resources and reader exclusion on uncertain state.
-                state_ = PoolExpansionState::Quarantined;
-                result.status = PoolExpandStatus::RollbackFailedQuarantined;
-                result.state = state_;
-                result.quarantine_retained = true;
-                return result;
-            }
-            cleanupAfterFailure(cb, false);
-            state_ = PoolExpansionState::RolledBack;
-            result.status = PoolExpandStatus::PreRegistrationFailed;
-            result.state = state_;
-            return result;
-        }
-        has_registration_ = false; // ownership transferred
-        result.registration_committed = true;
-        state_ = PoolExpansionState::Committed;
-
-        // 7) Release reader exclusion last. Storage remains owned by the registry/caller side.
-        releaseLease(cb);
-        if (has_lease_) {
-            // Lease release failed; cannot guarantee readers are unblocked safely.
-            // Ownership was already transferred on commit, so do not free storage.
-            state_ = PoolExpansionState::Quarantined;
-            result.status = PoolExpandStatus::RollbackFailedQuarantined;
-            result.state = state_;
-            result.quarantine_retained = true;
-            return result;
-        }
-        result.status = PoolExpandStatus::Ok;
-        result.state = state_;
-        return result;
     } catch (...) {
-        // Unexpected exception from validation/callback path. Fail closed.
-        bool any_written = false;
-        for (const auto& e : journal) {
-            if (e.written_ok) { any_written = true; break; }
-        }
-        if (any_written) {
-            const bool rolled = rollbackWrites(cb, journal);
-            result.journal = journal;
-            if (!rolled) {
-                // Retain resources and reader exclusion on uncertain state.
-                state_ = PoolExpansionState::Quarantined;
-                result.status = PoolExpandStatus::RollbackFailedQuarantined;
-                result.state = state_;
-                result.quarantine_retained = true;
-                return result;
-            }
-        }
-        // No writes committed to live state (or rolled back). Keep storage quarantined if uncertain.
-        const bool keep_storage = has_storage_ && (state_ >= PoolExpansionState::PreRegistered);
-        if (keep_storage) {
-            // Retain resources and reader exclusion on uncertain state.
-            state_ = PoolExpansionState::Quarantined;
-            result.status = PoolExpandStatus::RollbackFailedQuarantined;
-            result.state = state_;
-            result.quarantine_retained = true;
-            return result;
-        }
-        cleanupAfterFailure(cb, false);
-        state_ = PoolExpansionState::RolledBack;
-        result.status = PoolExpandStatus::InternalError;
-        result.state = state_;
-        return result;
+        return quarantine();
     }
+
+    for (const auto& entry : record.journal) {
+        try {
+            if (!cb.read_bytes(entry.address, scratch.data(), entry.original.size(), cb.ctx)) {
+                return fail(PoolExpandStatus::SnapshotFailed);
+            }
+        } catch (...) {
+            return fail(PoolExpandStatus::SnapshotFailed);
+        }
+        if (!std::equal(entry.original.begin(), entry.original.end(), scratch.begin())) {
+            return fail(PoolExpandStatus::PatchConflict);
+        }
+    }
+    state_ = PoolExpansionState::Snapshotted;
+
+    for (std::size_t i = 0; i < record.journal.size(); ++i) {
+        auto& entry = record.journal[i];
+        entry.written_ok = true; // A failure can leave a partial write.
+        result.journal[i].written_ok = true;
+        try {
+            if (!cb.write_bytes(entry.address, entry.written.data(), entry.written.size(), cb.ctx)) {
+                return fail(PoolExpandStatus::WriteFailed);
+            }
+        } catch (...) {
+            return fail(PoolExpandStatus::WriteFailed);
+        }
+        ++result.patches_applied;
+        try {
+            if (!cb.read_bytes(entry.address, scratch.data(), entry.written.size(), cb.ctx) ||
+                !std::equal(entry.written.begin(), entry.written.end(), scratch.begin())) {
+                return fail(PoolExpandStatus::VerificationFailed);
+            }
+        } catch (...) {
+            return fail(PoolExpandStatus::VerificationFailed);
+        }
+    }
+    state_ = PoolExpansionState::Patched;
+
+    try {
+        if (!cb.commit_registration(record.pool, record.registration, cb.ctx)) {
+            return fail(PoolExpandStatus::PreRegistrationFailed);
+        }
+    } catch (...) {
+        return quarantine();
+    }
+    record.registration_committed = true;
+    result.registration_committed = true;
+    if (!releaseLease(record, cb)) return quarantine();
+    return finish(PoolExpandStatus::Ok, PoolExpansionState::Committed);
 }
 
 } // namespace vcp

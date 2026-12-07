@@ -347,9 +347,15 @@ if(BUILD_TESTING)
     add_test(NAME vcp_limit001_tests COMMAND vcp_limit001_tests)
 
     add_executable(vcp_pool_expansion_tests tests/pool_expansion_tests.cpp)
-    target_link_libraries(vcp_pool_expansion_tests PRIVATE vcp_core)
+    target_link_libraries(vcp_pool_expansion_tests PRIVATE vcp_core Threads::Threads)
     vcp_enable_warnings(vcp_pool_expansion_tests)
     add_test(NAME vcp_pool_expansion_tests COMMAND vcp_pool_expansion_tests)
+    foreach(case IN ITEMS rollback write-throw allocate-throw register-throw commit-throw
+            release-before-publication release-after-publication registration-cleanup storage-cleanup
+            reservation-exhausted shutdown-during-execute)
+        add_test(NAME vcp_pool_${case} COMMAND vcp_pool_expansion_tests "${case}")
+        set_tests_properties(vcp_pool_${case} PROPERTIES TIMEOUT 20)
+    endforeach()
 
     add_executable(vcp_ptr_node_double_pool_tests tests/ptr_node_double_pool_tests.cpp)
     target_link_libraries(vcp_ptr_node_double_pool_tests PRIVATE vcp_core)
