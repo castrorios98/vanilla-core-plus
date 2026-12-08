@@ -1,5 +1,8 @@
 #include "vcp/ptr_node_double_pool.hpp"
 
+#include <algorithm>
+#include <limits>
+
 namespace vcp::sa {
 
 PtrNodeDoubleLinkAdapterPlan buildPtrNodeDoubleLinkPlan(
@@ -20,8 +23,13 @@ PtrNodeDoubleLinkAdapterPlan buildPtrNodeDoubleLinkPlan(
         return plan;
     }
 
+    // The target is x86 even when the plan is built on a wider host. Divide
+    // the byte limit before comparing so oversized capacities never overflow.
+    const auto byte_limit = (std::min)(config.memory_budget_bytes,
+        static_cast<std::uint64_t>((std::numeric_limits<std::uint32_t>::max)()));
     if (config.requested_capacity <= PtrNodeDoubleLinkPoolInfo::kOriginalCapacity ||
-        config.memory_budget_bytes == 0) {
+        config.requested_capacity > byte_limit / PtrNodeDoubleLinkPoolInfo::kElementSizeBytes ||
+        (config.max_index_policy != 0 && config.requested_capacity - 1 > config.max_index_policy)) {
         plan.status = PtrNodeDoubleLinkAdapterStatus::InvalidConfig;
         return plan;
     }

@@ -1,5 +1,6 @@
 #include "vcp/native_binding.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <string_view>
 
@@ -27,6 +28,9 @@ NativeStatus NativeBinding::admit(const SupportedBuild& expected,
     if (quarantined_) return NativeStatus::Quarantined;
     if (installed_ || busy_) return NativeStatus::OwnershipConflict;
     admitted_ = accreditation.accredited && accreditation.profile_id != 0 &&
+                observed.machine == kPeMachineI386 && observed.image_size != 0 &&
+                std::any_of(observed.sha256.begin(), observed.sha256.end(),
+                            [](std::uint8_t byte) { return byte != 0; }) &&
                 matchesFingerprint(observed, expected);
     return admitted_ ? NativeStatus::Ok : NativeStatus::NotAdmitted;
 }
@@ -64,11 +68,13 @@ NativeStatus NativeBinding::install(NativeMemory& memory, PatchRegistry& registr
     std::memcpy(patch_id_, id.data(), id.size());
     patch_id_[id.size()] = '\0';
     std::memcpy(replacement_, site.replacement, length_);
+    std::uint8_t expected[kMaxPatchBytes]{};
+    std::memcpy(expected, site.expected, length_);
     registry_ = &registry;
     memory_ = &memory;
 
     if (!memory.read(address_, original_, length_)) return releaseClaim(NativeStatus::ReadFailed);
-    if (!sameBytes(original_, site.expected, length_)) {
+    if (!sameBytes(original_, expected, length_)) {
         return releaseClaim(NativeStatus::ExpectedBytesMismatch);
     }
     const bool wrote = memory.write(address_, replacement_, length_);

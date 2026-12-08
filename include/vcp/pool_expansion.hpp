@@ -74,8 +74,10 @@ enum class PoolExpansionState : std::uint8_t {
 // resources and the exclusion provider alive for the process lifetime. The
 // portable contract does not pin DLLs.
 struct PoolExpansionCallbacks {
-    // Acquire non-revocable exclusion for the whole transaction. Token is
-    // released only after a verified rollback or successful publication.
+    // A successful acquisition returns a nonzero token and drains readers.
+    // The provider must exclude other writers to all affected ranges through
+    // release, including writers outside this registry. The token is released
+    // only after a verified rollback or successful publication.
     bool (*acquire_reader_exclusion)(std::uint32_t pool_id, std::uint64_t& token, void* ctx) = nullptr;
     bool (*release_reader_exclusion)(std::uint32_t pool_id, std::uint64_t token, void* ctx) = nullptr;
 
@@ -103,7 +105,7 @@ struct PoolExpansionResult {
     PoolExpansionState state = PoolExpansionState::Idle;
     std::uint64_t requested_bytes = 0;
     std::uint64_t old_capacity_bytes = 0;
-    std::uint64_t storage_handle = 0;
+    std::uint64_t storage_handle = 0; // non-owning, only set on confirmed success
     std::size_t patches_applied = 0;
     bool registration_committed = false;
     bool quarantine_retained = false; // true => leaked/retained on purpose, do not reuse
@@ -123,11 +125,12 @@ public:
                                 const std::vector<PoolPatch>& patches,
                                 const PoolExpansionCallbacks& cb);
 
-// Seal admission before logical shutdown. Returns false while work is in
-    // flight or a terminal record exists. There is no reopening operation.
+    // Seal admission before logical shutdown. Returns false while work is in
+    // flight or a published or quarantined record exists. There is no reopening
+    // or retirement operation.
     // Callers must join all users before destroying a handle.
     static bool sealForShutdown() noexcept;
-    static constexpr std::size_t kQuarantineSlots = 16;
+    static constexpr std::size_t kQuarantineSlots = 16; // shared with published claims
     static constexpr std::size_t kMaxPatches = 64;
     static constexpr std::size_t kMaxJournalBytes = 64 * 1024;
 

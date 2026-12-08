@@ -70,8 +70,8 @@ public:
 
     // Calls and provider lifetime are managed by one host thread. The registry
     // must outlive the binding and every terminal claim.
-    // Admission needs an accredited profile with a non-zero id and an observed
-    // fingerprint that matches the expected build exactly.
+    // Admission needs an accredited profile with a nonzero id and a complete
+    // x86 fingerprint that matches the expected build exactly.
     NativeStatus admit(const SupportedBuild& expected,
                        const ExecutableFingerprint& observed,
                        SignatureAccreditation accreditation) noexcept;
@@ -79,6 +79,9 @@ public:
 
     // Validates the site, reserves ownership, verifies expected bytes, writes
     // and verifies the replacement. An uncertain write retains the claim.
+    // The host must keep the target and profile associated and exclude readers
+    // and other writers during install and restoration. Registry ownership
+    // coordinates only clients using the same registry.
     NativeStatus install(NativeMemory& memory, PatchRegistry& registry,
                          const NativeSite& site) noexcept;
 

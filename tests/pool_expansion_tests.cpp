@@ -178,6 +178,7 @@ void testSuccess() {
     CHECK(!m.lease_held);
     CHECK(m.registration_committed);
     CHECK(!m.storage_freed);
+    CHECK_EQ(res.storage_handle, m.committed_handle);
     CHECK_EQ(m.bytes[0x1000], 0x10);
     CHECK_EQ(m.bytes[0x1003], 0x40);
     CHECK_EQ(m.bytes[0x2001], 0xF2);
@@ -210,16 +211,39 @@ void testOverflowReject() {
 
 void testAlreadyExpanded() {
     FakeMemory m; auto patches = makePatches(); seedMemory(m, patches);
-    PoolExpansion tx; auto cb = makeCb(m);
+    auto cb = makeCb(m);
     auto req = makeReq();
-    auto first = tx.execute(req, patches, cb);
-    CHECK_EQ(first.status, PoolExpandStatus::Ok);
-    // mutate expected to prove no second write happens
-    m.bytes[0x1000] = 0x10;
-    auto req2 = req; req2.requested_capacity = 40;
-    auto second = tx.execute(req2, patches, cb);
-    CHECK_EQ(second.status, PoolExpandStatus::AlreadyExpanded);
-    CHECK_EQ(m.write_count, static_cast<std::size_t>(2)); // only original 2 writes
+    {
+        PoolExpansion tx;
+        CHECK_EQ(tx.execute(req, patches, cb).status, PoolExpandStatus::Ok);
+        CHECK_EQ(tx.execute(req, patches, cb).status, PoolExpandStatus::AlreadyExpanded);
+    }
+    const auto lease_count = m.next_lease;
+    PoolExpansion fresh;
+    CHECK_EQ(fresh.execute(req, patches, cb).status, PoolExpandStatus::AlreadyExpanded);
+    ++req.pool_id;
+    CHECK_EQ(fresh.execute(req, patches, cb).status, PoolExpandStatus::PatchConflict);
+    CHECK_EQ(m.next_lease, lease_count);
+    CHECK_EQ(m.write_count, std::size_t{2});
+    CHECK_EQ(m.allocs.size(), std::size_t{1});
+    CHECK(!PoolExpansion::sealForShutdown());
+}
+
+void testMissingLeaseToken() {
+    FakeMemory m;
+    auto cb = makeCb(m);
+    cb.acquire_reader_exclusion = [](std::uint32_t, std::uint64_t&, void* ctx) {
+        static_cast<FakeMemory*>(ctx)->lease_held = true;
+        return true;
+    };
+    PoolExpansion tx;
+    const auto result = tx.execute(makeReq(), makePatches(), cb);
+    CHECK_EQ(result.status, PoolExpandStatus::RollbackFailedQuarantined);
+    CHECK_EQ(result.storage_handle, std::uint64_t{0});
+    CHECK(m.lease_held);
+    CHECK(m.allocs.empty());
+    CHECK_EQ(m.write_count, std::size_t{0});
+    CHECK(!PoolExpansion::sealForShutdown());
 }
 
 void testReaderExclusionFailure() {
@@ -249,6 +273,7 @@ void testSnapshotMismatch() {
     CHECK(!m.lease_held);
     CHECK(m.storage_freed);
     CHECK(m.registration_rolled_back);
+    CHECK_EQ(res.storage_handle, std::uint64_t{0});
     CHECK_EQ(m.bytes[0x1000], 0xAA); // untouched
 }
 
@@ -316,19 +341,20 @@ static bool cbWriteFailRollback(std::uint64_t address, const std::uint8_t* src, 
     return true;
 }
 
-static void testVerificationFailureRollsBack_real() {
+static void testForeignBytesQuarantine() {
     FakeMemory m; auto patches = makePatches(); seedMemory(m, patches);
     auto cb = makeCb(m);
     cb.write_bytes = cbWriteCorrupt;
     g_corrupt_after_write = true;
     PoolExpansion tx; auto res = tx.execute(makeReq(), patches, cb);
     g_corrupt_after_write = false;
-    CHECK_EQ(res.status, PoolExpandStatus::VerificationFailed);
-    CHECK_EQ(res.state, PoolExpansionState::RolledBack);
-    CHECK(!m.lease_held);
-    CHECK(m.storage_freed);
-    CHECK(m.registration_rolled_back);
-    CHECK_EQ(m.bytes[0x1000], 0xAA); // rollback restored original despite corruption
+    CHECK_EQ(res.status, PoolExpandStatus::RollbackFailedQuarantined);
+    CHECK_EQ(res.state, PoolExpansionState::Quarantined);
+    CHECK(m.lease_held);
+    CHECK(!m.storage_freed);
+    CHECK(!m.registration_rolled_back);
+    CHECK_EQ(m.bytes[0x1000], 0xEF);
+    CHECK_EQ(m.write_count, std::size_t{1});
 }
 
 static void testRollbackFailureQuarantines_real() {
@@ -416,19 +442,18 @@ static bool cbWriteThrow(std::uint64_t, const std::uint8_t*, std::size_t, void* 
 }
 
 static void testExceptionDuringWriteFailsClosed() {
-    // execute() must not propagate callback exceptions. A write exception is
-    // treated as a failed/partial write: rollback is attempted, but the same
-    // throwing callback makes rollback unverifiable => fail closed to quarantine.
+    // The callback throws before mutation. Readback proves there is nothing to restore.
     FakeMemory m; auto patches = makePatches(); seedMemory(m, patches);
     auto cb = makeCb(m);
     cb.write_bytes = cbWriteThrow;
     PoolExpansion tx;
     auto res = tx.execute(makeReq(), patches, cb);
-    CHECK_EQ(res.status, PoolExpandStatus::RollbackFailedQuarantined);
-    CHECK_EQ(res.state, PoolExpansionState::Quarantined);
-    CHECK(res.quarantine_retained);
-    CHECK(m.lease_held);
-    CHECK(!m.storage_freed);      // retained/quarantined
+    CHECK_EQ(res.status, PoolExpandStatus::WriteFailed);
+    CHECK_EQ(res.state, PoolExpansionState::RolledBack);
+    CHECK(!res.quarantine_retained);
+    CHECK(!m.lease_held);
+    CHECK(m.storage_freed);
+    CHECK_EQ(m.write_count, std::size_t{1});
     CHECK(!m.registration_committed);
 }
 
@@ -634,25 +659,26 @@ int main(int argc, char** argv) {
     else if (mode == "storage-cleanup") testCleanupQuarantine(false);
     else if (mode == "reservation-exhausted") testReservationExhausted();
     else if (mode == "shutdown-during-execute") testShutdownDuringExecute();
+    else if (mode == "published-ownership") testAlreadyExpanded();
+    else if (mode == "zero-lease") testMissingLeaseToken();
+    else if (mode == "foreign-bytes") testForeignBytesQuarantine();
+    else if (mode == "lease-order") testReaderLeaseHeldDuringCallbacks();
+    else if (mode == "zero-alignment") testZeroAlignmentMeansOne();
     else if (mode.empty()) {
-        testSuccess();
         testBudgetReject();
         testAlignmentReject();
         testOverflowReject();
-        testAlreadyExpanded();
         testReaderExclusionFailure();
         testAllocationFailure();
         testSnapshotMismatch();
         testWriteFailureRollsBack();
         testPartialWriteFailureRollsBack();
-        testVerificationFailureRollsBack_real();
         testCommitRegistrationFailureRollsBack();
         testOverlapRejected();
         testMaxIndexPolicy();
-        testReaderLeaseHeldDuringCallbacks();
-        testZeroAlignmentMeansOne();
         testRejectsNoPatches();
         testPreRegistrationFailureRollsBack();
+        testSuccess();
     } else return 2;
 
     if (g_fail == 0) {

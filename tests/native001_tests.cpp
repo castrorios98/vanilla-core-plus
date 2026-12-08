@@ -47,6 +47,7 @@ struct SyntheticMemory final : vcp::NativeMemory {
     bool fail_read{false};
     bool fail_write{false};
     bool partial_write{false};
+    std::uint8_t* change_expected_on_read{nullptr};
 
     bool inRange(std::uintptr_t address, std::size_t length) const {
         return address >= kBase && address + length <= kBase + sizeof(bytes);
@@ -58,6 +59,7 @@ struct SyntheticMemory final : vcp::NativeMemory {
             return false;
         }
         std::memcpy(out, bytes + (address - kBase), length);
+        if (change_expected_on_read != nullptr) *change_expected_on_read = bytes[address - kBase];
         return true;
     }
 
@@ -82,6 +84,7 @@ vcp::SupportedBuild syntheticBuild() {
     build.fingerprint.pe_timestamp = 0x11223344;
     build.fingerprint.image_size = 0x00A00000;
     build.fingerprint.checksum = 0x00000000;
+    build.fingerprint.sha256[0] = 0x42;
     return build;
 }
 
@@ -117,8 +120,35 @@ void suiteN01Admission() {
                            site(kBase, "vcp.test", kExpected, kReplacement, 2)) ==
            vcp::NativeStatus::NotAdmitted);
 
+    auto incomplete = build;
+    incomplete.fingerprint.sha256.fill(0);
+    VCP_CK(binding.admit(incomplete, incomplete.fingerprint, kAccredited) == vcp::NativeStatus::NotAdmitted);
+    incomplete = build;
+    incomplete.fingerprint.image_size = 0;
+    VCP_CK(binding.admit(incomplete, incomplete.fingerprint, kAccredited) == vcp::NativeStatus::NotAdmitted);
+    incomplete = build;
+    incomplete.fingerprint.machine = 0x8664;
+    VCP_CK(binding.admit(incomplete, incomplete.fingerprint, kAccredited) == vcp::NativeStatus::NotAdmitted);
+
     VCP_CK(binding.admit(build, build.fingerprint, kAccredited) == vcp::NativeStatus::Ok);
     VCP_CK(binding.admitted());
+}
+
+void suiteN10ExpectedBytesSnapshot() {
+    const auto build = syntheticBuild();
+    SyntheticMemory memory;
+    memory.bytes[0] = 0xCC;
+    memory.bytes[1] = kExpected[1];
+    std::uint8_t expected[] = {kExpected[0], kExpected[1]};
+    memory.change_expected_on_read = expected;
+    vcp::PatchRegistry registry;
+    vcp::NativeBinding binding;
+    VCP_CK(binding.admit(build, build.fingerprint, kAccredited) == vcp::NativeStatus::Ok);
+    VCP_CK(binding.install(memory, registry, site(kBase, "vcp.snapshot", expected, kReplacement, 2)) ==
+           vcp::NativeStatus::ExpectedBytesMismatch);
+    VCP_CK(expected[0] == 0xCC);
+    VCP_CK(memory.bytes[0] == 0xCC);
+    VCP_CK(registry.size() == 0);
 }
 
 void suiteN02InstallAndRollback() {
@@ -374,6 +404,7 @@ int main() {
     std::cout << "admission and verification\n";
     suiteN01Admission();
     suiteN03VerificationFailures();
+    suiteN10ExpectedBytesSnapshot();
     suiteN06InvalidSites();
 
     std::cout << "ownership and rollback\n";

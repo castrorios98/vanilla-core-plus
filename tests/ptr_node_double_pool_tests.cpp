@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 
 using vcp::sa::PtrNodeDoubleLinkAdapterConfig;
 using vcp::sa::PtrNodeDoubleLinkAdapterStatus;
@@ -45,12 +46,36 @@ void testBuildsPlanWhenEnabledAndValid() {
     CHECK_EQ(plan.request.memory_budget_bytes, static_cast<std::uint64_t>(6400 * 12));
 }
 
+void testValidationBoundaries() {
+    PtrNodeDoubleLinkAdapterConfig cfg;
+    cfg.enabled = true;
+    cfg.requested_capacity = 6400;
+    cfg.memory_budget_bytes = 6400 * 12 - 1;
+    CHECK_EQ(buildPtrNodeDoubleLinkPlan(cfg).status, PtrNodeDoubleLinkAdapterStatus::InvalidConfig);
+    ++cfg.memory_budget_bytes;
+    cfg.max_index_policy = 6398;
+    CHECK_EQ(buildPtrNodeDoubleLinkPlan(cfg).status, PtrNodeDoubleLinkAdapterStatus::InvalidConfig);
+    ++cfg.max_index_policy;
+    CHECK_EQ(buildPtrNodeDoubleLinkPlan(cfg).status, PtrNodeDoubleLinkAdapterStatus::Ok);
+
+    cfg.max_index_policy = 0;
+    cfg.memory_budget_bytes = (std::numeric_limits<std::uint64_t>::max)();
+    cfg.requested_capacity = (std::numeric_limits<std::uint32_t>::max)() /
+        PtrNodeDoubleLinkPoolInfo::kElementSizeBytes;
+    CHECK_EQ(buildPtrNodeDoubleLinkPlan(cfg).status, PtrNodeDoubleLinkAdapterStatus::Ok);
+    ++cfg.requested_capacity;
+    CHECK_EQ(buildPtrNodeDoubleLinkPlan(cfg).status, PtrNodeDoubleLinkAdapterStatus::InvalidConfig);
+    cfg.requested_capacity = cfg.memory_budget_bytes;
+    CHECK_EQ(buildPtrNodeDoubleLinkPlan(cfg).status, PtrNodeDoubleLinkAdapterStatus::InvalidConfig);
+}
+
 } // namespace
 
 int main() {
     testDisabledByDefault();
     testRejectsWhenEnabledButInvalid();
     testBuildsPlanWhenEnabledAndValid();
+    testValidationBoundaries();
     if (g_fail == 0) {
         std::printf("ptr_node_double_pool_tests: OK\n");
         return 0;
