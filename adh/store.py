@@ -20,7 +20,11 @@ class CheckpointStore:
 
     def load(self, task_id: str) -> Checkpoint:
         p = self._path(task_id)
-        data = json.loads(p.read_text(encoding="utf-8"))
+        raw = p.read_text(encoding="utf-8")
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise ValueError("corrupt checkpoint: %s" % e)
         cp = Checkpoint.from_dict(data)
         if not cp.verify():
             raise ValueError("checkpoint checksum mismatch")

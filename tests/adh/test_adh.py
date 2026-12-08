@@ -99,3 +99,53 @@ class TestADH(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_corrupt_checkpoint(self):
+        cp = Checkpoint(task_id="cx", objective="x")
+        cp.finalize()
+        self.store.save(cp)
+        p = os.path.join(self.d, "cp", "cx.json")
+        open(p, "w").write("{broken")
+        with self.assertRaises(ValueError):
+            self.store.load("cx")
+
+    def test_dpapi_roundtrip(self):
+        from adh.secrets import dpapi_protect, dpapi_unprotect
+        data = b"api_key=SECRET"
+        enc = dpapi_protect(data)
+        self.assertNotEqual(enc, data)
+        self.assertEqual(dpapi_unprotect(enc), data)
+
+    def test_context_preserves_requirements(self):
+        cp = Checkpoint(task_id="ctx", objective="o", requirements=["r1","r2"])
+        ctx = compact_context(cp)
+        self.assertIn("r1", ctx)
+        self.assertIn("r2", ctx)
+
+class TestADH2(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.store = CheckpointStore(os.path.join(self.d, "cp"))
+
+    def test_corrupt_checkpoint(self):
+        cp = Checkpoint(task_id="cx", objective="x")
+        cp.finalize()
+        self.store.save(cp)
+        p = os.path.join(self.d, "cp", "cx.json")
+        open(p, "w").write("{broken")
+        with self.assertRaises(ValueError):
+            self.store.load("cx")
+
+    def test_dpapi_roundtrip(self):
+        from adh.secrets import dpapi_protect, dpapi_unprotect
+        data = b"api_key=SECRET"
+        enc = dpapi_protect(data)
+        self.assertNotEqual(enc, data)
+        self.assertEqual(dpapi_unprotect(enc), data)
+
+    def test_context_preserves_requirements(self):
+        cp = Checkpoint(task_id="ctx", objective="o", requirements=["r1","r2"])
+        from adh.context import compact_context
+        ctx = compact_context(cp)
+        self.assertIn("r1", ctx)
+        self.assertIn("r2", ctx)
