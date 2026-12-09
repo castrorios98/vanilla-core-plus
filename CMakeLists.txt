@@ -29,6 +29,7 @@ endfunction()
 
 add_library(vcp_core STATIC
     src/capacity_limit.cpp
+    src/compat_guard.cpp
     src/config.cpp
     src/distant_lights.cpp
     src/distant_lights_pool.cpp
@@ -366,6 +367,19 @@ if(BUILD_TESTING)
     add_executable(vcp_distant_pool_bench tests/distant_pool_bench.cpp)
     target_link_libraries(vcp_distant_pool_bench PRIVATE vcp_core)
     vcp_enable_warnings(vcp_distant_pool_bench)
+
+    # CORE-046 portable conflict prevention: per-property authority, consent,
+    # selective suspension, uncertainty without retries, per-feature gate.
+    # Host only, no hook, no game memory. The suites above stay untouched.
+    add_executable(vcp_compat_guard_tests tests/compat_guard_tests.cpp)
+    target_link_libraries(vcp_compat_guard_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_compat_guard_tests)
+    add_test(NAME vcp_compat_guard_tests COMMAND vcp_compat_guard_tests)
+    set_tests_properties(vcp_compat_guard_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(vcp_compat_guard_bench tests/compat_guard_bench.cpp)
+    target_link_libraries(vcp_compat_guard_bench PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_compat_guard_bench)
 endif()
 
 # RENDER-002 alpha-test state scope. Mock sink only: no RenderWare, no hook.
