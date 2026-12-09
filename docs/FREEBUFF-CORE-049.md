@@ -57,5 +57,9 @@ El adaptador no modifica el comportamiento de otros módulos ni instala hooks. C
 ## 8. SHA-256
 
 ```
-<computed at commit>
+6a227b05a73c63a9d42e4e2720f90886a2a092074f99e31b612ae986d46a64fb  include/vcp/gta_diagnostics_adapter.hpp
+bbb041a5a5f3b568230459de5b86f04c48344ccebbef07a03b30b456a0a43389  src/gta_diagnostics_adapter.cpp
+13e5535a99a128c2c5870d0445086bcd06a2fa7c6b9ba27ee68490b7fe7eca9b  tests/gta_diagnostics_adapter_tests.cpp
+87f47aa509054825351d4c986771ae8dc23654416b52e9e9c795f51cba5be022  CMakeLists.txt
+263bc4df43c4f8dfbbc360ffe33963cb80bc1129a93325c00cc5864df9630ea2  README.md
 ```
