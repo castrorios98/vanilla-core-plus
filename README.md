@@ -67,5 +67,6 @@ These candidates compile into `vcp_core` and pass their suites, but **none is ho
 - [AIM-001](docs/AIM-001-VERTICAL-SENSITIVITY.md) — aspect-aware vertical mouse sensitivity.
 - [CORE-028](docs/INTEGRATION-CORE-028.md) — INI settings and gated adapters for the four modules above.
 - [CORE-029](docs/INTEGRATION-CORE-029.md) — streaming, native binding and the two new corrections, with the conflict review.
+- [CORE-047](docs/FREEBUFF-CORE-047.md) — passive automatic diagnostics: frametime, streaming, memory, limits, I/O, lights and content, with automatic incident capture and no manual marker or key.
 
 No executable fingerprint is approved, no adapter installs a hook, and no candidate is called from `asi_entry.cpp`.
