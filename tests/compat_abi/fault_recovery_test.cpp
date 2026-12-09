@@ -105,8 +105,6 @@ bool recoverInterruptedRestart(const VcpAbiTableV1& api) {
     CHECK(host.publish(3, VCP_ABI_TICK, {1, 1}) == VCP_ABI_OK);
     CHECK(leaving[VCP_ABI_TICK] == 1 && staying[VCP_ABI_TICK] == 1);
     CHECK(rival.start() == Result::Ok && host.mount(rival, VCP_ABI_PROJECT_GPS) == VCP_ABI_OK);
-    CHECK(host.publish(3, VCP_ABI_RESTART, {2, 1}) == VCP_ABI_AMBIGUOUS);
-    CHECK(leaving[VCP_ABI_RESTART] == 0 && staying[VCP_ABI_RESTART] == 0);
 
     for (const auto& token : departing) CHECK(api.unsubscribe(&token) == VCP_ABI_OK);
     CHECK(host.retire(3) == VCP_ABI_BUSY);

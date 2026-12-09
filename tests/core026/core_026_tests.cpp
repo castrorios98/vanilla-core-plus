@@ -24,6 +24,10 @@
 #include <memory>
 #include <vector>
 
+#ifdef _MSC_VER
+#pragma warning(disable : 4127)
+#endif
+
 #define VCP_CK(ctx, condition)                                                    \
     do {                                                                          \
         ++(ctx).checks;                                                           \

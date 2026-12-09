@@ -69,7 +69,7 @@ VcpAbiResult Gateway::mount(Coordinator& provider, std::uint32_t project) noexce
                                    [](const Provider& row) { return !row.implementation; });
     if (slot == providers_.end()) return VCP_ABI_CAPACITY;
     *slot = {&provider, identity.generation, project, identity.sites, false};
-    lastGeneration_ = identity.generation;
+    if (identity.generation > lastGeneration_) lastGeneration_ = identity.generation;
     ++providerCount_;
     return VCP_ABI_OK;
 }
@@ -107,14 +107,29 @@ VcpAbiResult Gateway::discoverFor(std::uint32_t project, std::uint32_t required,
     if (!out) return VCP_ABI_INVALID;
     if (size < sizeof(*out)) return VCP_ABI_BUFFER_TOO_SMALL;
     if (!providerCount_) return VCP_ABI_ABSENT;
-    if (providerCount_ != 1) return VCP_ABI_AMBIGUOUS;
-    auto slot = std::find_if(providers_.begin(), providers_.end(),
-                             [](const Provider& row) { return row.implementation != nullptr; });
-    if (!current(*slot)) return VCP_ABI_CONFLICT;
-    if (project && slot->project != project) return VCP_ABI_UNSUPPORTED;
-    if ((required & slot->capabilities) != required) return VCP_ABI_UNSUPPORTED;
-    *out = {sizeof(*out), 0, slot->generation, slot->capabilities,
-            (required | optional) & slot->capabilities};
+    if (!project) {
+        if (providerCount_ != 1) return VCP_ABI_AMBIGUOUS;
+        auto slot = std::find_if(providers_.begin(), providers_.end(),
+                                 [](const Provider& row) { return row.implementation != nullptr; });
+        if (!current(*slot)) return VCP_ABI_CONFLICT;
+        if ((required & slot->capabilities) != required) return VCP_ABI_UNSUPPORTED;
+        *out = {sizeof(*out), 0, slot->generation, slot->capabilities,
+                (required | optional) & slot->capabilities};
+        return VCP_ABI_OK;
+    }
+    Provider* match = nullptr;
+    std::size_t matches = 0;
+    for (auto& row : providers_) {
+        if (!row.implementation || row.project != project) continue;
+        match = &row;
+        ++matches;
+    }
+    if (!matches) return VCP_ABI_UNSUPPORTED;
+    if (matches > 1) return VCP_ABI_AMBIGUOUS;
+    if (!current(*match)) return VCP_ABI_CONFLICT;
+    if ((required & match->capabilities) != required) return VCP_ABI_UNSUPPORTED;
+    *out = {sizeof(*out), 0, match->generation, match->capabilities,
+            (required | optional) & match->capabilities};
     return VCP_ABI_OK;
 }
 
@@ -129,7 +144,6 @@ VcpAbiResult Gateway::subscribe(const VcpAbiSubscribeV1* request, VcpAbiSubscrip
         !request->callback || !request->generation) return VCP_ABI_INVALID;
     auto* provider = lookup(request->generation);
     if (!provider) return VCP_ABI_STALE;
-    if (providerCount_ != 1) return VCP_ABI_AMBIGUOUS;
     if (!current(*provider)) return VCP_ABI_CONFLICT;
     const auto bit = 1u << request->site;
     if (!(all & bit) || !(provider->capabilities & bit)) return VCP_ABI_UNSUPPORTED;
@@ -179,7 +193,6 @@ VcpAbiResult Gateway::publish(std::uint64_t generation, std::uint32_t site, Tick
     if (auto status = guard(); status != VCP_ABI_OK) return status;
     auto* provider = lookup(generation);
     if (!provider) return VCP_ABI_STALE;
-    if (providerCount_ != 1) return VCP_ABI_AMBIGUOUS;
     if (provider->conflict) return VCP_ABI_CONFLICT;
     if (site >= VCP_ABI_SITE_COUNT || !(provider->capabilities & (1u << site))) {
         return VCP_ABI_UNSUPPORTED;

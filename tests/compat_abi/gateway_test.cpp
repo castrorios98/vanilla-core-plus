@@ -75,12 +75,11 @@ int main() {
     CHECK(host.mount(*first) == VCP_ABI_STALE);
     CHECK(second.start() == Result::Ok && host.mount(second, VCP_ABI_PROJECT_GPS) == VCP_ABI_OK);
     CHECK(extendedApi.discover_project(VCP_ABI_PROJECT_CORE_PLUS, 0, 0, &description,
-                                       sizeof(description)) == VCP_ABI_AMBIGUOUS);
+                                       sizeof(description)) == VCP_ABI_OK);
+    CHECK(description.generation == 1);
     CHECK(api.discover(VCP_ABI_CAP_TICK, 0, &description, sizeof(description)) == VCP_ABI_AMBIGUOUS);
     VcpAbiSubscribeV1 request{sizeof(request), 0, 1, VCP_ABI_TICK, 10, discard, nullptr};
     VcpAbiSubscriptionV1 output{99, 77};
-    CHECK(api.subscribe(&request, &output, sizeof(output)) == VCP_ABI_AMBIGUOUS);
-    CHECK(host.publish(1, VCP_ABI_TICK, {1, 1}) == VCP_ABI_AMBIGUOUS);
     CHECK(host.retire(2) == VCP_ABI_OK);
     CHECK(api.discover(VCP_ABI_CAP_RADAR_MAP, 0, &description, sizeof(description)) ==
           VCP_ABI_UNSUPPORTED);
