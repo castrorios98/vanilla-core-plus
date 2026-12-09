@@ -40,6 +40,7 @@ add_library(vcp_core STATIC
     src/game_diagnostics.cpp
     src/diagnostics_sources.cpp
     src/diagnostics_session.cpp
+    src/gta_diagnostics_adapter.cpp
     src/log_buffer.cpp
     src/aim_sensitivity.cpp
     src/frame_pacing.cpp
@@ -440,6 +441,14 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_diagnostics_session_tests)
     add_test(NAME vcp_diagnostics_session_tests COMMAND vcp_diagnostics_session_tests)
     set_tests_properties(vcp_diagnostics_session_tests PROPERTIES TIMEOUT 120)
+
+    # FREEBUFF-CORE-049 passive GTA diagnostics adapter: accreditation gate,
+    # caller-supplied frames, verified streaming view, isolated stutter detection.
+    add_executable(vcp_gta_diagnostics_adapter_tests tests/gta_diagnostics_adapter_tests.cpp)
+    target_link_libraries(vcp_gta_diagnostics_adapter_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_gta_diagnostics_adapter_tests)
+    add_test(NAME vcp_gta_diagnostics_adapter_tests COMMAND vcp_gta_diagnostics_adapter_tests)
+    set_tests_properties(vcp_gta_diagnostics_adapter_tests PROPERTIES TIMEOUT 120)
 endif()
 
 # VIGIL-001 precise frame pacing and AIM-001 vertical sensitivity.
