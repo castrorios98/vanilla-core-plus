@@ -1,44 +1,44 @@
-; The foundation has no gameplay hooks. Active modes are parsed but only the
-; portable adapters compute; no native patch is installed without an accredited
-; signature profile.
-[Core]
-SchemaVersion = 1 ; Reject unknown versions rather than guessing defaults.
-
-[Modules]
-Diagnostics = diagnostic
-Visibility = disabled
-Streaming = disabled
-Limits = disabled
-FramePacing = disabled
-GameTimer = disabled
-
-[Diagnostics]
-FrameTimeWindow = 1200
-
-[FrameRate]
-; 30 is the project reference; the correction is normalized to it.
-ReferenceFps = 30
-PerFrameDeceleration = 0.9
+; The foundation has no gameplay hooks. Active modes are parsed but only the
+; portable adapters compute; no native patch is installed without an accredited
+; signature profile.
+[Core]
+SchemaVersion = 1 ; Reject unknown versions rather than guessing defaults.
+
+[Modules]
+Diagnostics = diagnostic
+Visibility = disabled
+Streaming = disabled
+Limits = disabled
+FramePacing = disabled
+GameTimer = disabled
+
+[Diagnostics]
+FrameTimeWindow = 1200
+
+[FrameRate]
+; 30 is the project reference; the correction is normalized to it.
+ReferenceFps = 30
+PerFrameDeceleration = 0.9
 Model = linear ; linear | exponential
 ; Precise pacing: spin phase and learned wait-overshoot cap, in milliseconds.
 PacingSpinMillis = 1.5
-PacingCorrectionMillis = 12
-
-[Streaming]
-; Values in MiB. Validated by the streaming budget before use.
-InstalledRamMiB = 2048
-ReservedMiB = 768
-AddressSpaceMiB = 2048 ; 3072 with LargeAddress
-StreamingSharePercent = 60
-MinimumStreamingMiB = 96
-; Bounded per-frame work: smaller bursts keep HDD frame time stable.
-RequestsPerFrame = 4
-FrameBudgetMicros = 2000
-EvictBelowPercent = 75
-
-[GameDiagnostics]; CORE-050 passive diagnostics. No keys, no hooks: a background sampler reads; only the two verified streaming-budget counters, every 500 ms, and writes a; bounded rotated log to VcpDiagnostics\ next to the ASI.Enabled = 1TargetFps = 30MinFps = 25RecoveryFps = 28SpikeMillis = 35SpikeRepeats = 3SustainFrames = 90WarmupFrames = 600MaxIncidents = 8CooldownSeconds = 300PreWindowSeconds = 5PostWindowSeconds = 5MaxLogKiB = 256RotateFiles = 1[HostBuild]; CORE-050 accreditation. The ASI enables the passive native source only when; the SHA-256 of the loaded gta_sa.exe matches ExpectedSha256 exactly. Obtain; the value with:;   certutil -hashfile gta_sa.exe SHA256; An unknown or modified build stays Blocked and nothing is read or written.ProfileId = 1042ExpectedSha256 = 1de2cd9805ddff5e2ed76d1f36414cfffcf3684aae3ddce703c5235096b347fa[Limits]
-; Capacities must come from an accredited profile; keep equal until then.
-OriginalCapacity = 50000
-RequestedCapacity = 50000
-ElementSizeBytes = 16
-AvailableBytes = 0
+PacingCorrectionMillis = 12
+
+[Streaming]
+; Values in MiB. Validated by the streaming budget before use.
+InstalledRamMiB = 2048
+ReservedMiB = 768
+AddressSpaceMiB = 2048 ; 3072 with LargeAddress
+StreamingSharePercent = 60
+MinimumStreamingMiB = 96
+; Bounded per-frame work: smaller bursts keep HDD frame time stable.
+RequestsPerFrame = 4
+FrameBudgetMicros = 2000
+EvictBelowPercent = 75
+
+[GameDiagnostics]; CORE-050 passive diagnostics. No keys, no hooks: a background sampler reads; only the two verified streaming-budget counters, every 500 ms, and writes a; bounded rotated log to VcpDiagnostics\ next to the ASI.Enabled = 1TargetFps = 30MinFps = 25RecoveryFps = 28SpikeMillis = 35SpikeRepeats = 3SustainFrames = 90WarmupFrames = 600MaxIncidents = 8CooldownSeconds = 300PreWindowSeconds = 5PostWindowSeconds = 5MaxLogKiB = 256RotateFiles = 1[HostBuild]; CORE-050 accreditation. The ASI enables the passive native source only when; the SHA-256 of the loaded gta_sa.exe matches ExpectedSha256 exactly. Obtain; the value with:;   certutil -hashfile gta_sa.exe SHA256; An unknown or modified build stays Blocked and nothing is read or written.ProfileId = 1042ExpectedSha256 = 1de2cd9805ddff5e2ed76d1f36414cfffcf3684aae3ddce703c5235096b347fa[Limits]
+; Capacities must come from an accredited profile; keep equal until then.
+OriginalCapacity = 50000
+RequestedCapacity = 50000
+ElementSizeBytes = 16
+AvailableBytes = 0
