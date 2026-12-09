@@ -54,6 +54,56 @@ void testConfigParser() {
     CHECK(static_cast<bool>(parsedBomCrLf));
     CHECK(parsedBomCrLf.config.frame_time_window == 30);
 
+    // CORE-050: [HostBuild] accreditation section. Complete pair only, digest
+    // must be 64 hex characters, unknown keys stay rejected.
+    const std::string hostBuildBase =
+        "[Core]\nSchemaVersion=1\n[HostBuild]\n";
+    const std::string digest64(64, 'a');
+    const auto hostBuild = vcp::parseConfig(
+        hostBuildBase + "ProfileId = 42\nExpectedSha256 = " + digest64 + "\n");
+    CHECK(static_cast<bool>(hostBuild));
+    CHECK(hostBuild.config.host_build.configured);
+    CHECK(hostBuild.config.host_build.profile_id == 42);
+    CHECK(hostBuild.config.host_build.expected_sha256[0] == 0xaa);
+    CHECK(hostBuild.config.host_build.expected_sha256[31] == 0xaa);
+
+    const auto hostBuildUppercase = vcp::parseConfig(
+        hostBuildBase + "ProfileId = 1\nExpectedSha256 = " +
+        std::string(64, 'F') + "\n");
+    CHECK(static_cast<bool>(hostBuildUppercase));
+    CHECK(hostBuildUppercase.config.host_build.expected_sha256[0] == 0xff);
+
+    const auto hostBuildMissingDigest = vcp::parseConfig(
+        hostBuildBase + "ProfileId = 42\n");
+    CHECK(hostBuildMissingDigest.error == vcp::ConfigError::InvalidValue);
+    const auto hostBuildMissingId = vcp::parseConfig(
+        hostBuildBase + "ExpectedSha256 = " + digest64 + "\n");
+    CHECK(hostBuildMissingId.error == vcp::ConfigError::InvalidValue);
+    const auto hostBuildShortDigest = vcp::parseConfig(
+        hostBuildBase + "ProfileId = 42\nExpectedSha256 = abcdef\n");
+    CHECK(hostBuildShortDigest.error == vcp::ConfigError::InvalidValue);
+    const auto hostBuildBadHex = vcp::parseConfig(
+        hostBuildBase + "ProfileId = 42\nExpectedSha256 = " +
+        std::string(64, 'g') + "\n");
+    CHECK(hostBuildBadHex.error == vcp::ConfigError::InvalidValue);
+    const auto hostBuildZeroId = vcp::parseConfig(
+        hostBuildBase + "ProfileId = 0\nExpectedSha256 = " + digest64 + "\n");
+    CHECK(hostBuildZeroId.error == vcp::ConfigError::InvalidValue);
+    const auto hostBuildDuplicate = vcp::parseConfig(
+        hostBuildBase + "ProfileId = 42\nProfileId = 43\nExpectedSha256 = " +
+        digest64 + "\n");
+    CHECK(hostBuildDuplicate.error == vcp::ConfigError::DuplicateKey);
+    const auto hostBuildUnknownKey = vcp::parseConfig(
+        hostBuildBase + "ProfileId = 42\nExpectedSha256 = " + digest64 +
+        "\nDigest = x\n");
+    CHECK(hostBuildUnknownKey.error == vcp::ConfigError::UnknownKey);
+    // Without the section the accreditation stays unconfigured: fail-closed.
+    const auto noHostBuild = vcp::parseConfig(
+        "[Core]\nSchemaVersion=1\n");
+    CHECK(static_cast<bool>(noHostBuild));
+    CHECK(!noHostBuild.config.host_build.configured);
+    CHECK(noHostBuild.config.host_build.profile_id == 0);
+
     const auto exactInputLimit = [] {
         std::string input = "[Core]\nSchemaVersion=1\n";
         while (input.size() < 16 * 1024) {

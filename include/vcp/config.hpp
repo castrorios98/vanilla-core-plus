@@ -57,6 +57,16 @@ struct GameDiagnosticsSettings {
     DiagnosticsLogConfig log{};
 };
 
+// CORE-050 — optional host accreditation. When both fields are set, the ASI
+// admits the diagnostic native source only if the observed host executable
+// fingerprint matches ExpectedSha256 exactly (plus the PE fields it inspects).
+struct HostBuildSettings {
+    bool configured{false};
+    // Non-zero: an accreditation without an identity is not an accreditation.
+    std::uint32_t profile_id{0};
+    std::array<std::uint8_t, 32> expected_sha256{};
+};
+
 struct Config {
     std::array<ModuleMode, static_cast<std::size_t>(ModuleId::Count)> modules{
         ModuleMode::Diagnostic,
@@ -72,6 +82,7 @@ struct Config {
     StreamingSchedulerConfig stream_scheduler{};
     LimitSettings limits{};
     GameDiagnosticsSettings game_diagnostics{};
+    HostBuildSettings host_build{};
 
     ModuleMode mode(ModuleId module) const noexcept;
 };

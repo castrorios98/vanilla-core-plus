@@ -64,8 +64,7 @@ bool parseUnsigned(std::string_view value, std::uint64_t minimum,
     return true;
 }
 
-bool parseFloating(std::string_view value, double& out) noexcept {
-    double parsed = 0.0;
+bool parseFloating(std::string_view value, double& out) noexcept {    double parsed = 0.0;
     const auto conversion =
         std::from_chars(value.data(), value.data() + value.size(), parsed);
     if (conversion.ec != std::errc{} ||
@@ -74,6 +73,27 @@ bool parseFloating(std::string_view value, double& out) noexcept {
         return false;
     }
     out = parsed;
+    return true;
+}
+
+bool parseSha256(std::string_view value, std::array<std::uint8_t, 32>& out) noexcept {
+    if (value.size() != 64) {
+        return false;
+    }
+    auto nibble = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const int high = nibble(value[2 * i]);
+        const int low = nibble(value[2 * i + 1]);
+        if (high < 0 || low < 0) {
+            return false;
+        }
+        out[i] = static_cast<std::uint8_t>((high << 4) | low);
+    }
     return true;
 }
 
@@ -130,6 +150,7 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
         Streaming,
         Limits,
         GameDiagnostics,
+        HostBuild,
     };
 
     if (text.substr(0, kUtf8Bom.size()) == kUtf8Bom) {
@@ -156,6 +177,10 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
     bool gd_keys_seen[14]{};
     bool gd_section_used = false;
     std::size_t gd_line = 0;
+
+    bool hb_keys_seen[2]{};
+    bool hb_section_used = false;
+    std::size_t hb_line = 0;
 
     std::size_t lineNumber = 0;
 
@@ -202,6 +227,8 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
                 section = Section::Limits;
             } else if (name == "GameDiagnostics") {
                 section = Section::GameDiagnostics;
+            } else if (name == "HostBuild") {
+                section = Section::HostBuild;
             } else {
                 result.error = ConfigError::InvalidSection;
                 result.line = lineNumber;
@@ -582,6 +609,24 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
             } else {
                 error = ConfigError::UnknownKey;
             }
+        } else if (section == Section::HostBuild) {
+            hb_section_used = true;
+            hb_line = lineNumber;
+            if (key == "ProfileId") {
+                if (hb_keys_seen[0]) error = ConfigError::DuplicateKey;
+                else {
+                    hb_keys_seen[0] = true;
+                    std::uint64_t parsed = 0;
+                    if (!parseUnsigned(value, 1, 0x7FFFFFFFull, parsed)) error = ConfigError::InvalidValue;
+                    else staged.host_build.profile_id = static_cast<std::uint32_t>(parsed);
+                }
+            } else if (key == "ExpectedSha256") {
+                if (hb_keys_seen[1]) error = ConfigError::DuplicateKey;
+                else if (!parseSha256(value, staged.host_build.expected_sha256)) error = ConfigError::InvalidValue;
+                else hb_keys_seen[1] = true;
+            } else {
+                error = ConfigError::UnknownKey;
+            }
         } else if (key != "FrameTimeWindow") {
             error = ConfigError::UnknownKey;
         } else if (frameTimeWindowSeen) {
@@ -651,6 +696,17 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
             result.line = gd_line;
             return result;
         }
+    }
+
+    // Host accreditation is only meaningful as a complete pair: a profile id
+    // without a digest (or the reverse) would look accredited to no reader.
+    if (hb_section_used) {
+        if (!hb_keys_seen[0] || !hb_keys_seen[1]) {
+            result.error = ConfigError::InvalidValue;
+            result.line = hb_line;
+            return result;
+        }
+        staged.host_build.configured = true;
     }
     // Validate even when the section is absent but the module is enabled by
     // default flags? The defaults are valid, so only check if explicitly used.

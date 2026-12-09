@@ -41,6 +41,7 @@ add_library(vcp_core STATIC
     src/diagnostics_sources.cpp
     src/diagnostics_session.cpp
     src/gta_diagnostics_adapter.cpp
+    src/gta_diagnostics_native.cpp
     src/log_buffer.cpp
     src/aim_sensitivity.cpp
     src/frame_pacing.cpp
@@ -88,6 +89,18 @@ if(VCP_BUILD_ASI)
         target_link_libraries(vcp_host_file_tests PRIVATE vcp_core)
         vcp_enable_warnings(vcp_host_file_tests)
         add_test(NAME vcp_host_file_tests COMMAND vcp_host_file_tests)
+
+        # CORE-050 end-to-end: the ASI accredits this synthetic host by digest,
+        # samples passively, writes the bounded log and tears down cleanly.
+        add_executable(vcp_asi_diagnostics_host tests/asi_diagnostics_host.cpp
+            src/host_executable_win32.cpp)
+        target_include_directories(vcp_asi_diagnostics_host PRIVATE src)
+        target_link_libraries(vcp_asi_diagnostics_host PRIVATE vcp_core)
+        vcp_enable_warnings(vcp_asi_diagnostics_host)
+        add_dependencies(vcp_asi_diagnostics_host VanillaCorePlus)
+        add_test(NAME vcp_asi_diagnostics_host COMMAND vcp_asi_diagnostics_host
+            "$<TARGET_FILE:VanillaCorePlus>")
+        set_tests_properties(vcp_asi_diagnostics_host PROPERTIES TIMEOUT 60)
     endif()
 endif()
 
@@ -449,6 +462,14 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_gta_diagnostics_adapter_tests)
     add_test(NAME vcp_gta_diagnostics_adapter_tests COMMAND vcp_gta_diagnostics_adapter_tests)
     set_tests_properties(vcp_gta_diagnostics_adapter_tests PROPERTIES TIMEOUT 120)
+
+    # CORE-050 accredited passive native source: fingerprint gate, read-only
+    # sampling through an injected reader, sustained-pressure tracker.
+    add_executable(vcp_gta_diagnostics_native_tests tests/gta_diagnostics_native_tests.cpp)
+    target_link_libraries(vcp_gta_diagnostics_native_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_gta_diagnostics_native_tests)
+    add_test(NAME vcp_gta_diagnostics_native_tests COMMAND vcp_gta_diagnostics_native_tests)
+    set_tests_properties(vcp_gta_diagnostics_native_tests PROPERTIES TIMEOUT 60)
 endif()
 
 # VIGIL-001 precise frame pacing and AIM-001 vertical sensitivity.
