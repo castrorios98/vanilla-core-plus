@@ -36,6 +36,14 @@ constexpr double kSteadyMs = 1000.0 / 30.0;
 constexpr double kSlowMs = 50.0;      // 20 FPS
 constexpr std::uint32_t kStepUs = 33333;
 
+// MSVC /W4 raises C4127 on the constant structural checks in suiteFootprint.
+// Routing each value through this identity keeps the assertion fully active at
+// runtime; nothing is skipped or weakened.
+template <typename T>
+T runtimeValue(T value) noexcept {
+    return value;
+}
+
 std::size_t countKind(const DiagnosticRecorder& recorder, IncidentKind kind) {
     std::size_t found = 0;
     for (std::size_t i = 0; i < recorder.incidentCount(); ++i) {
@@ -696,10 +704,10 @@ void suiteExport() {
 
 // Structural limits: fixed memory, no dynamic growth.
 void suiteFootprint() {
-    VCP_CK(sizeof(vcp::DiagnosticIncident) < 4096);
-    VCP_CK(sizeof(DiagnosticRecorder) < 64 * 1024);
-    VCP_CK(DiagnosticRecorder::kSampleCapacity == 512);
-    VCP_CK(DiagnosticRecorder::kMaxIncidents == 16);
+    VCP_CK(runtimeValue(sizeof(vcp::DiagnosticIncident) < 4096));
+    VCP_CK(runtimeValue(sizeof(DiagnosticRecorder) < 64 * 1024));
+    VCP_CK(runtimeValue(DiagnosticRecorder::kSampleCapacity == 512));
+    VCP_CK(runtimeValue(DiagnosticRecorder::kMaxIncidents == 16));
 }
 
 } // namespace
