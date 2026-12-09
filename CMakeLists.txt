@@ -31,6 +31,7 @@ add_library(vcp_core STATIC
     src/capacity_limit.cpp
     src/config.cpp
     src/distant_lights.cpp
+    src/distant_lights_pool.cpp
     src/executable_identity.cpp
     src/frame_rate_correction.cpp
     src/game_timer.cpp
@@ -353,6 +354,18 @@ if(BUILD_TESTING)
     vcp_enable_warnings(vcp_render001_tests)
     add_test(NAME vcp_render001_tests COMMAND vcp_render001_tests)
     set_tests_properties(vcp_render001_tests PROPERTIES TIMEOUT 60)
+
+    # CORE-042 distant light pool: fade clock, fixed pool, deterministic selection.
+    # The RENDER-001 suite above stays untouched.
+    add_executable(vcp_distant_pool_tests tests/distant_pool_tests.cpp)
+    target_link_libraries(vcp_distant_pool_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_distant_pool_tests)
+    add_test(NAME vcp_distant_pool_tests COMMAND vcp_distant_pool_tests)
+    set_tests_properties(vcp_distant_pool_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(vcp_distant_pool_bench tests/distant_pool_bench.cpp)
+    target_link_libraries(vcp_distant_pool_bench PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_distant_pool_bench)
 endif()
 
 # RENDER-002 alpha-test state scope. Mock sink only: no RenderWare, no hook.
