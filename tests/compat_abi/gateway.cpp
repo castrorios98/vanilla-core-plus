@@ -65,6 +65,14 @@ VcpAbiResult Gateway::mount(Coordinator& provider, std::uint32_t project) noexce
     if (!identity.generation) return VCP_ABI_CONFLICT;
     if (identity.generation == counterEnd) return VCP_ABI_CAPACITY;
     if (identity.generation <= lastGeneration_) return VCP_ABI_STALE;
+    // CORE-041: a second provider for a project already mounted would make
+    // project-scoped discovery ambiguous and could look like an overwrite.
+    // Refuse it and leave the existing provider untouched.
+    const auto duplicate = std::find_if(providers_.begin(), providers_.end(),
+                                        [&](const Provider& row) {
+                                            return row.implementation && row.project == project;
+                                        });
+    if (duplicate != providers_.end()) return VCP_ABI_DUPLICATE;
     const auto slot = std::find_if(providers_.begin(), providers_.end(),
                                    [](const Provider& row) { return !row.implementation; });
     if (slot == providers_.end()) return VCP_ABI_CAPACITY;
@@ -80,6 +88,13 @@ VcpAbiResult Gateway::retire(std::uint64_t generation) noexcept {
     if (!provider) return VCP_ABI_STALE;
     const auto result = provider->implementation->close();
     if (result != Result::Ok) return translate(result);
+    // CORE-041: rows for this generation are stale once the provider is gone.
+    // Keeping them would leak fixed capacity and could route a late callback.
+    for (auto& item : subscriptions_) {
+        if (item.internal.provider != generation) continue;
+        item = {};
+        ++dropped_subscriptions_;
+    }
     *provider = {};
     --providerCount_;
     return VCP_ABI_OK;

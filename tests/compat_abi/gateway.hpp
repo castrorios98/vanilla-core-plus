@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include "vcp/compat_abi.h"
 #include "../compat/coordinator.hpp"
 
@@ -15,6 +17,16 @@ public:
 
     VcpAbiResult mount(Coordinator& provider, std::uint32_t project = VCP_ABI_PROJECT_CORE_PLUS) noexcept;
     VcpAbiResult retire(std::uint64_t generation) noexcept;
+    // CORE-041: subscription rows dropped by a successful retire. They are
+    // stale by definition, so they must not hold capacity after the provider
+    // leaves. Bounded: never exceeds the fixed subscription array.
+    std::uint64_t droppedSubscriptions() const noexcept { return dropped_subscriptions_; }
+    // Non-empty subscription rows. Bounded by the fixed array size.
+    std::size_t activeSubscriptions() const noexcept {
+        return static_cast<std::size_t>(std::count_if(
+            subscriptions_.begin(), subscriptions_.end(),
+            [](const Subscription& item) { return item.internal.serial != 0; }));
+    }
     VcpAbiResult publish(std::uint64_t generation, std::uint32_t site, Tick tick) noexcept;
 
     VcpAbiResult discover(std::uint32_t required, std::uint32_t optional,
@@ -55,6 +67,7 @@ private:
     std::array<Provider, 4> providers_{};
     std::array<Subscription, VCP_ABI_SITE_COUNT * TickBroker::capacity> subscriptions_{};
     std::uint64_t lastGeneration_{};
+    std::uint64_t dropped_subscriptions_{};
     std::size_t providerCount_{};
     bool dispatching_{};
 };

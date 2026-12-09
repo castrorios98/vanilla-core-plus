@@ -180,6 +180,17 @@ if(BUILD_TESTING AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     vcp_enable_warnings(vcp_abi_gateway_tests)
     add_test(NAME vcp_abi_gateway_tests COMMAND vcp_abi_gateway_tests)
 
+    # CORE-041 cooperative interop: load order, duplicates, revocation, late
+    # callbacks, receipts before the first tick and the disabled handoff policy.
+    add_executable(vcp_abi_interop_tests tests/compat_abi/field_interop_041_test.cpp)
+    target_link_libraries(vcp_abi_interop_tests PRIVATE vcp_abi_fixture)
+    vcp_enable_warnings(vcp_abi_interop_tests)
+    add_test(NAME vcp_abi_interop_tests COMMAND vcp_abi_interop_tests)
+
+    add_executable(vcp_abi_interop_bench tests/compat_abi/interop_bench.cpp)
+    target_link_libraries(vcp_abi_interop_bench PRIVATE vcp_abi_fixture)
+    vcp_enable_warnings(vcp_abi_interop_bench)
+
     add_executable(vcp_abi_fault_recovery_tests tests/compat_abi/fault_recovery_test.cpp)
     target_link_libraries(vcp_abi_fault_recovery_tests PRIVATE vcp_abi_fixture)
     vcp_enable_warnings(vcp_abi_fault_recovery_tests)
