@@ -129,6 +129,7 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
         FrameRate,
         Streaming,
         Limits,
+        GameDiagnostics,
     };
 
     if (text.substr(0, kUtf8Bom.size()) == kUtf8Bom) {
@@ -151,6 +152,10 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
     bool limitKeysSeen[4]{};
     bool limitsSectionUsed = false;
     std::size_t limitsLine = 0;
+
+    bool gd_keys_seen[14]{};
+    bool gd_section_used = false;
+    std::size_t gd_line = 0;
 
     std::size_t lineNumber = 0;
 
@@ -195,6 +200,8 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
                 section = Section::Streaming;
             } else if (name == "Limits") {
                 section = Section::Limits;
+            } else if (name == "GameDiagnostics") {
+                section = Section::GameDiagnostics;
             } else {
                 result.error = ConfigError::InvalidSection;
                 result.line = lineNumber;
@@ -454,6 +461,127 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
             } else {
                 error = ConfigError::UnknownKey;
             }
+        } else if (section == Section::GameDiagnostics) {
+            gd_section_used = true;
+            gd_line = lineNumber;
+            if (key == "Enabled") {
+                if (gd_keys_seen[0]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[0] = true;
+                    std::uint64_t parsed = 0;
+                    if (!parseUnsigned(value, 0, 1, parsed)) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.enabled = (parsed == 1);
+                }
+            } else if (key == "TargetFps") {
+                if (gd_keys_seen[1]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[1] = true;
+                    double parsed = 0.0;
+                    if (!parseFloating(value, parsed) || parsed < 1.0 || parsed > 1000.0) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.thresholds.target_fps = parsed;
+                }
+            } else if (key == "MinFps") {
+                if (gd_keys_seen[2]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[2] = true;
+                    double parsed = 0.0;
+                    if (!parseFloating(value, parsed) || parsed <= 0.0) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.thresholds.min_fps = parsed;
+                }
+            } else if (key == "RecoveryFps") {
+                if (gd_keys_seen[3]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[3] = true;
+                    double parsed = 0.0;
+                    if (!parseFloating(value, parsed) || parsed <= 0.0) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.thresholds.recovery_fps = parsed;
+                }
+            } else if (key == "SpikeMillis") {
+                if (gd_keys_seen[4]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[4] = true;
+                    double parsed = 0.0;
+                    if (!parseFloating(value, parsed) || parsed <= 0.0) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.thresholds.spike_ms = parsed;
+                }
+            } else if (key == "SpikeRepeats") {
+                if (gd_keys_seen[5]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[5] = true;
+                    std::uint64_t parsed = 0;
+                    if (!parseUnsigned(value, 1, 60, parsed)) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.thresholds.spike_repeats = static_cast<std::uint8_t>(parsed);
+                }
+            } else if (key == "SustainFrames") {
+                if (gd_keys_seen[6]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[6] = true;
+                    std::uint64_t parsed = 0;
+                    if (!parseUnsigned(value, 1, 600, parsed)) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.thresholds.sustain_frames = static_cast<std::uint16_t>(parsed);
+                }
+            } else if (key == "WarmupFrames") {
+                if (gd_keys_seen[7]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[7] = true;
+                    std::uint64_t parsed = 0;
+                    if (!parseUnsigned(value, 0, 3600, parsed)) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.thresholds.warmup_frames = static_cast<std::uint16_t>(parsed);
+                }
+            } else if (key == "MaxIncidents") {
+                if (gd_keys_seen[8]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[8] = true;
+                    std::uint64_t parsed = 0;
+                    if (!parseUnsigned(value, 1, 16, parsed)) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.thresholds.max_incidents = static_cast<std::uint8_t>(parsed);
+                }
+            } else if (key == "CooldownSeconds") {
+                if (gd_keys_seen[9]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[9] = true;
+                    double parsed = 0.0;
+                    if (!parseFloating(value, parsed) || parsed < 0.0 || parsed > 120.0) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.thresholds.cooldown_us =
+                        static_cast<std::uint64_t>(parsed * 1000000.0);
+                }
+            } else if (key == "PreWindowSeconds") {
+                if (gd_keys_seen[10]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[10] = true;
+                    double parsed = 0.0;
+                    if (!parseFloating(value, parsed) || parsed < 0.0 || parsed > 60.0) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.thresholds.pre_window_us =
+                        static_cast<std::uint64_t>(parsed * 1000000.0);
+                }
+            } else if (key == "PostWindowSeconds") {
+                if (gd_keys_seen[11]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[11] = true;
+                    double parsed = 0.0;
+                    if (!parseFloating(value, parsed) || parsed < 0.0 || parsed > 60.0) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.thresholds.post_window_us =
+                        static_cast<std::uint64_t>(parsed * 1000000.0);
+                }
+            } else if (key == "MaxLogKiB") {
+                if (gd_keys_seen[12]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[12] = true;
+                    std::uint64_t parsed = 0;
+                    if (!parseUnsigned(value, 1, 1024 * 1024, parsed)) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.log.max_bytes = parsed * 1024ull;
+                }
+            } else if (key == "RotateFiles") {
+                if (gd_keys_seen[13]) error = ConfigError::DuplicateKey;
+                else {
+                    gd_keys_seen[13] = true;
+                    std::uint64_t parsed = 0;
+                    if (!parseUnsigned(value, 0, 8, parsed)) error = ConfigError::InvalidValue;
+                    else staged.game_diagnostics.log.rotate_files = static_cast<std::uint32_t>(parsed);
+                }
+            } else {
+                error = ConfigError::UnknownKey;
+            }
         } else if (key != "FrameTimeWindow") {
             error = ConfigError::UnknownKey;
         } else if (frameTimeWindowSeen) {
@@ -515,6 +643,17 @@ ConfigParseResult parseConfig(std::string_view text) noexcept {
             return result;
         }
     }
+
+    if (gd_section_used) {
+        if (!validDiagnosticsConfig(staged.game_diagnostics.thresholds) ||
+            !validLogConfig(staged.game_diagnostics.log)) {
+            result.error = ConfigError::InvalidValue;
+            result.line = gd_line;
+            return result;
+        }
+    }
+    // Validate even when the section is absent but the module is enabled by
+    // default flags? The defaults are valid, so only check if explicitly used.
 
     result.config = staged;
     return result;

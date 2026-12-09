@@ -216,6 +216,8 @@ struct DiagnosticsSummary {
     std::uint64_t incidents_created{0};
     std::uint64_t incidents_grouped{0};
     std::uint64_t incidents_dropped{0};
+    // Slots freed by the caller after export (CORE-048 rotation).
+    std::uint64_t incidents_released{0};
     std::uint64_t captures_open{0};
     std::uint64_t unknown_streaming{0};
     std::uint64_t unknown_memory{0};
@@ -251,6 +253,17 @@ public:
     // Advances only the open post-windows and the per-second history. The game
     // loop can call it when frames are not produced (pause menu, loading).
     void advance(std::uint64_t now_us) noexcept;
+
+    // Frees the leading incidents whose capture window is closed, so a long
+    // session reuses the fixed 16 slots instead of dropping new incidents.
+    // The caller must export them first. Returns the count freed.
+    std::size_t releaseCompletedIncidents() noexcept;
+    // Same, but also frees incidents whose post window is still open. Only for
+    // session shutdown: those records are partial.
+    std::size_t releaseAllIncidents() noexcept;
+    bool hasCompletedIncident() const noexcept {
+        return incident_count_ > 0 && !incidents_[0].capture_open;
+    }
 
     DiagnosticsSummary summary() const noexcept;
 
@@ -329,6 +342,7 @@ private:
     std::uint64_t incidents_created_{0};
     std::uint64_t incidents_grouped_{0};
     std::uint64_t incidents_dropped_{0};
+    std::uint64_t incidents_released_{0};
     std::uint64_t unknown_streaming_{0};
     std::uint64_t unknown_memory_{0};
     std::uint64_t unknown_limits_{0};

@@ -5,7 +5,9 @@
 #include <cstdint>
 #include <string_view>
 
+#include "vcp/diagnostics_session.hpp"
 #include "vcp/frame_pacing.hpp"
+#include "vcp/game_diagnostics.hpp"
 #include "vcp/streaming_budget.hpp"
 #include "vcp/streaming_scheduler.hpp"
 
@@ -49,6 +51,12 @@ struct LimitSettings {
     std::uint64_t available_bytes{0};
 };
 
+struct GameDiagnosticsSettings {
+    bool enabled{false};
+    DiagnosticsConfig thresholds{};
+    DiagnosticsLogConfig log{};
+};
+
 struct Config {
     std::array<ModuleMode, static_cast<std::size_t>(ModuleId::Count)> modules{
         ModuleMode::Diagnostic,
@@ -63,6 +71,7 @@ struct Config {
     StreamingBudgetConfig streaming{};
     StreamingSchedulerConfig stream_scheduler{};
     LimitSettings limits{};
+    GameDiagnosticsSettings game_diagnostics{};
 
     ModuleMode mode(ModuleId module) const noexcept;
 };

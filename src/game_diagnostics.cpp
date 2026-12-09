@@ -580,7 +580,7 @@ void DiagnosticRecorder::evaluateLights(const FrameObservation& frame) noexcept 
         }
         if (lights_run_ >= config_.lights_sustain_frames) {
             fire(IncidentKind::LightPressure, frame.lights_active,
-                 percentOf(frame.lights_capacity, config_.lights_pressure_percent),
+                 static_cast<double>(percentOf(frame.lights_capacity, config_.lights_pressure_percent)),
                  frame.frame_ms, frame.now_us);
             lights_run_ = 0;
         }
@@ -674,6 +674,43 @@ bool DiagnosticRecorder::observe(const FrameObservation& frame) noexcept {
     return true;
 }
 
+std::size_t DiagnosticRecorder::releaseCompletedIncidents() noexcept {
+    std::size_t released = 0;
+    while (released < incident_count_ && !incidents_[released].capture_open) {
+        ++released;
+    }
+    if (released == 0) {
+        return 0;
+    }
+    for (std::size_t index = released; index < incident_count_; ++index) {
+        incidents_[index - released] = incidents_[index];
+    }
+    incident_count_ -= released;
+    for (auto& slot : last_index_) {
+        if (slot == kNoIncident) {
+            continue;
+        }
+        if (slot < released) {
+            slot = kNoIncident;
+        } else {
+            slot -= released;
+        }
+    }
+    incidents_released_ += released;
+    return released;
+}
+
+std::size_t DiagnosticRecorder::releaseAllIncidents() noexcept {
+    const std::size_t released = incident_count_;
+    if (released == 0) {
+        return 0;
+    }
+    incident_count_ = 0;
+    last_index_.fill(kNoIncident);
+    incidents_released_ += released;
+    return released;
+}
+
 void DiagnosticRecorder::advance(std::uint64_t now_us) noexcept {
     if (!configured_ || !has_sample_ || now_us < last_time_us_) {
         return;
@@ -695,6 +732,7 @@ DiagnosticsSummary DiagnosticRecorder::summary() const noexcept {
     result.incidents_created = incidents_created_;
     result.incidents_grouped = incidents_grouped_;
     result.incidents_dropped = incidents_dropped_;
+    result.incidents_released = incidents_released_;
     result.unknown_streaming = unknown_streaming_;
     result.unknown_memory = unknown_memory_;
     result.unknown_limits = unknown_limits_;

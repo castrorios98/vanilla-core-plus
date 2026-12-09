@@ -38,6 +38,8 @@ add_library(vcp_core STATIC
     src/game_timer.cpp
     src/frame_time_window.cpp
     src/game_diagnostics.cpp
+    src/diagnostics_sources.cpp
+    src/diagnostics_session.cpp
     src/log_buffer.cpp
     src/aim_sensitivity.cpp
     src/frame_pacing.cpp
@@ -431,6 +433,13 @@ if(BUILD_TESTING)
     add_executable(vcp_diagnostics_bench tests/game_diagnostics_bench.cpp)
     target_link_libraries(vcp_diagnostics_bench PRIVATE vcp_core)
     vcp_enable_warnings(vcp_diagnostics_bench)
+
+    # FREEBUFF-CORE-048 session, bounded log, rotation and incident reuse.
+    add_executable(vcp_diagnostics_session_tests tests/diagnostics_session_tests.cpp)
+    target_link_libraries(vcp_diagnostics_session_tests PRIVATE vcp_core)
+    vcp_enable_warnings(vcp_diagnostics_session_tests)
+    add_test(NAME vcp_diagnostics_session_tests COMMAND vcp_diagnostics_session_tests)
+    set_tests_properties(vcp_diagnostics_session_tests PROPERTIES TIMEOUT 120)
 endif()
 
 # VIGIL-001 precise frame pacing and AIM-001 vertical sensitivity.
