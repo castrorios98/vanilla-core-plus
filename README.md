@@ -1,3 +1,11 @@
+# vanilla-core-plus
+
+## Continuidad documental — 2026-12-10
+
+Conservar arquitectura modular y reglas de seguridad. Diagnóstico y evidencia de carga deben preceder a nuevas funciones.
+
+El estado fechado del documento siguiente es una referencia histórica hasta contrastarlo con ramas, informes y decisiones posteriores. Sus requisitos siguen vigentes salvo sustitución explícita. No iniciar nuevas tareas durante la pausa de jornada.
+
 # Vanilla Core Plus
 
 Performance, stability and engine enhancements for GTA San Andreas 1.0 US (Windows x86).
@@ -30,3 +38,4 @@ GTA SA 1.0 US, Windows x86, 1920x1080 at 30 FPS, modest GPU and HDD storage. Per
 
 ## Status
 Planning only. No working ASI or validated compatibility or performance claims yet.
+
